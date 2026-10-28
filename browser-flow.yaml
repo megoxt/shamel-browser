@@ -1,0 +1,58 @@
+appId: sa.shamel.browser
+name: Browser, split panes, local state and WebKit persistence
+---
+- launchApp:
+    clearState: true
+- assertVisible: "شامل"
+- tapOn:
+    id: "address"
+- inputText: "http://127.0.0.1:8765/one"
+- tapOn:
+    id: "open-address"
+- extendedWaitUntil:
+    visible: "Shamel Fixture One"
+    timeout: 30000
+- tapOn: "Set test session"
+- assertVisible: "Test session retained"
+- tapOn: "Go to second page"
+- assertVisible: "Shamel Fixture Two"
+- tapOn: "رجوع"
+- assertVisible: "Shamel Fixture One"
+- tapOn: "تقدم"
+- assertVisible: "Shamel Fixture Two"
+- tapOn: "حفظ"
+- tapOn: "الرئيسية"
+- assertVisible: "مواقع سريعة"
+- tapOn: "فتح المتصفح"
+- assertVisible: "Test session retained"
+- tapOn: "تقسيم"
+- assertVisible:
+    id: "split-divider"
+- tapOn: "صفحة جديدة"
+- tapOn:
+    id: "address"
+- eraseText
+- inputText: "http://127.0.0.1:8765/one"
+- tapOn:
+    id: "open-address"
+- assertVisible: "Shamel Fixture One"
+- assertVisible: "Shamel Fixture Two"
+- tapOn:
+    text: "تكبير"
+    index: 0
+- assertVisible: "إعادة التقسيم"
+- tapOn: "إعادة التقسيم"
+- assertVisible:
+    id: "split-divider"
+- takeScreenshot: "build/evidence/split-before-restart"
+- stopApp
+- launchApp:
+    clearState: false
+- assertVisible:
+    id: "split-divider"
+- assertVisible: "Shamel Fixture One"
+- assertVisible: "Shamel Fixture Two"
+- assertVisible:
+    text: "Test session retained"
+    index: 0
+- takeScreenshot: "build/evidence/session-after-restart"

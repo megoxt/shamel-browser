@@ -1,0 +1,15 @@
+"""Local deterministic WebKit fixture. No real accounts, credentials, or website APIs."""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        page = "Two" if self.path.startswith("/two") else "One"
+        body = f'''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture {page}</title></head>
+<body style="font:18px system-ui;padding:16px"><h1>Shamel Fixture {page}</h1>
+<button style="padding:16px" onclick="document.cookie='shamel_test=present; Max-Age=2592000; Path=/; SameSite=Lax';localStorage.setItem('shamel_test','present');location.reload()">Set test session</button>
+<p id="status"></p><a href="/two">Go to second page</a>
+<script>document.querySelector('#status').textContent = document.cookie.includes('shamel_test=present') && localStorage.getItem('shamel_test')==='present' ? 'Test session retained' : 'No test session';</script></body></html>'''
+        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.end_headers(); self.wfile.write(body.encode())
+    def log_message(self, *_): pass
+
+HTTPServer(('127.0.0.1', 8765), Handler).serve_forever()
