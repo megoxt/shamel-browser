@@ -1,0 +1,111 @@
+name: iOS — Build, test and signed IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      signed_ipa:
+        description: Build and publish a signed IPA (requires signing secrets)
+        type: boolean
+        default: false
+      bundle_identifier:
+        description: Bundle ID allowed by the provisioning profile
+        type: string
+        default: sa.shamel.browser
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}-${{ github.event.inputs.signed_ipa || 'check' }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run export:ios
+        env:
+          CI: '1'
+          EXPO_NO_TELEMETRY: '1'
+  ios-simulator:
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_USE_PRECOMPILED_MODULES: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo xcode-select -s /Applications/Xcode_26.2.app
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --non-interactive
+      - name: Install Maestro from its official distribution
+        run: curl -fsSL https://get.maestro.mobile.dev | bash
+      - name: Build and test WebKit persistence on an iPhone simulator
+        run: bash simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-evidence
+          path: |
+            build/evidence
+            build/simulator.log
+          retention-days: 7
+  signed-ipa:
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_ipa
+    needs: ios-simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_USE_PRECOMPILED_MODULES: '1'
+      IOS_BUNDLE_IDENTIFIER: ${{ inputs.bundle_identifier }}
+      IOS_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo xcode-select -s /Applications/Xcode_26.2.app
+      - name: Validate and install signing credentials
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          IOS_DEVICE_UDID: ${{ secrets.IOS_DEVICE_UDID }}
+        run: bash prepare_signing.sh
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --non-interactive
+      - name: Build, sign, export and verify IPA
+        run: bash build_signed_ios.sh
+      - name: Publish verified IPA to the private repository release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v0.1.0-build.${GITHUB_RUN_NUMBER}"
+          shasum -a 256 build/Shamel.ipa > build/Shamel.ipa.sha256
+          printf '%s\n' 'شامل — إصدار iPhone موقّع. التثبيت مرتبط بصلاحية ملف Provisioning والجهاز المسموح. لم يُختبر تسجيل دخول حراج على هاتف فعلي ضمن البناء الآلي.' > build/release-notes.md
+          gh release create "$tag" build/Shamel.ipa build/Shamel.ipa.sha256 --title "شامل 0.1.0 (${GITHUB_RUN_NUMBER})" --notes-file build/release-notes.md --target "$GITHUB_SHA"
+      - name: Clean temporary signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/shamel-signing/signing.keychain-db" 2>/dev/null || true
+          if [ -n "${IOS_PROFILE_UUID:-}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
+          fi
+          rm -rf "$RUNNER_TEMP/shamel-signing"
