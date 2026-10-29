@@ -1,23 +1,28 @@
 # حالة التحقق
 
-التاريخ: 29 أكتوبر 2026 — شامل 0.2.0.
+التاريخ: 29 أكتوبر 2026 — شامل 0.2.1.
 
 | الفحص | الحالة الحالية |
 |---|---|
 | TypeScript | نجح محليًا وعلى GitHub Actions |
 | اختبارات حالة المتصفح | نجحت 12 من 12: الروابط، التبويبات، التقسيم، التكبير، تعيين النافذتين وتبديلهما، تعليق WebView غير النشط، ترحيل بيانات v0.1، المواقع السريعة، والاستعادة وإصلاح البيانات |
 | تصدير حزمة JavaScript لـ iOS | نجح محليًا وعلى GitHub Actions؛ حزمة Hermes تستخدم خط Ionicons واحدًا |
-| Expo Prebuild وPods | نجحا على macOS ضمن التشغيل 40862181513 |
+| Expo Prebuild وPods | نجحا على macOS، وأصبح `ExpoFont` هدفًا صريحًا في Pods بعد إصلاح 0.2.1 |
 | بناء Xcode لجهاز حقيقي | نجح بـXcode 26.2 لمنصة `iphoneos` ومعمارية `arm64` |
-| IPA غير موقّع | نُشر `Shamel-v0.2.ipa` في الإصدار `v0.2.0-unsigned-build.2`، حجمه 7,049,479 بايت وSHA-256 هو `4725ac178300c8954c8d6c7eb95c7fd1a8dd34e42af87d29ad3478b3a44958df` |
-| محتوى IPA | تحقق البناء وفحص مستقل بعد التنزيل من الإصدار من `CFBundleShortVersionString=0.2.0` و`DTPlatformName=iphoneos` وMach-O iOS/arm64 وغياب `_CodeSignature` و`embedded.mobileprovision` |
-| اختبار Maestro السابق | ما زال التشغيل 40752471972 فاشلًا عند `Shamel Fixture Two`؛ لم يُحذف ولم يُعد تشغيله، ولم يكن شرطًا لبناء v0.2 |
+| اختبار إقلاع Release | نجح التشغيل 40863876936 دون Maestro: شُغّل التطبيق 12 ثانية، ولم يسجل خطأ JavaScript قاتلًا، وظهرت الواجهة في لقطة الشاشة بنسبة 67.26% بكسلات غير بيضاء و17.05% محتوى مرئي |
+| IPA غير موقّع | نُشر `Shamel-v0.2.1.ipa` في الإصدار `v0.2.1-unsigned-build.3`، حجمه 7,089,610 بايت وSHA-256 هو `a10b41be62436a224cfb215f4469e03b81dd98c02817c5e17fc0e35b07c236fb` |
+| محتوى IPA | تحقق البناء وفحص مستقل بعد التنزيل من `CFBundleShortVersionString=0.2.1` و`DTPlatformName=iphoneos` وMach-O iOS/arm64 ووجود `ExpoFont.framework` وغياب `_CodeSignature` و`embedded.mobileprovision` |
+| اختبار Maestro السابق | ما زال التشغيل 40752471972 فاشلًا عند `Shamel Fixture Two`؛ لم يُحذف ولم يُعد تشغيله، ولم يكن شرطًا لبناء v0.2.1 |
 | التوقيع عبر ESign والتثبيت | لم يُختبرا؛ الملف غير الموقّع ليس قابلًا للتثبيت قبل إعادة التوقيع |
-| الواجهة على iPhone فعلي | لم تُختبر نسخة v0.2 على هاتف فعلي بعد |
+| الواجهة على iPhone فعلي | أبلغ المستخدم أن 0.2.0 كانت بيضاء؛ لم يُثبت 0.2.1 على هاتف فعلي بعد، بينما نجح اختبار إقلاع Release على المحاكي وظهرت الواجهة في اللقطة |
 | تسجيل دخول حراج واستمراره | لم يُختبر بحساب حقيقي، ولا يُستنتج من نجاح البناء |
 
-تشغيل البناء: https://github.com/megoxt/shamel-browser/actions/runs/40862181513
+سبب شاشة 0.2.0 البيضاء: استخدمت Ionicons واجهة `expo-font`، لكن npm وضع نسخة peer غير المتوافقة 58.0.11 ولم يربط هدف ExpoFont الأصلي ضمن Xcode. أُصلح ذلك بإضافة `expo-font~55.0.8` المتوافق مع Expo SDK 55 اعتمادًا مباشرًا. نُفذ فحص الإقلاع قبل إنتاج IPA البديل.
 
-الإصدار: https://github.com/megoxt/shamel-browser/releases/tag/v0.2.0-unsigned-build.2
+تشغيل اختبار الإقلاع: https://github.com/megoxt/shamel-browser/actions/runs/40863876936
+
+تشغيل بناء الجهاز: https://github.com/megoxt/shamel-browser/actions/runs/40865049050
+
+الإصدار: https://github.com/megoxt/shamel-browser/releases/tag/v0.2.1-unsigned-build.3
 
 يحافظ الإصدار على مفتاح AsyncStorage السابق ويهاجر حالة v0.1 إلى v0.2 مع إبقاء التبويبات والروابط والتقسيم والمفضلة، ثم يضيف المواقع السريعة الجديدة مرة واحدة. Cookies وlocalStorage تبقى تحت إدارة WKWebView الدائمة وسياسات كل موقع وiOS؛ لا توجد ضمانات لبقاء جلسات المواقع الخارجية.
