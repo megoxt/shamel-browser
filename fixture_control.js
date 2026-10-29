@@ -1,7 +1,10 @@
 const base = 'http://127.0.0.1:8765/test-control';
 
 if (ACTION === 'reset') {
-  const response = http.post(base + '/reset');
+  const response = http.post(base + '/reset', {
+    body: '{}',
+    headers: { 'Content-Type': 'application/json' },
+  });
   if (!response.ok) {
     throw new Error('Fixture reset failed with HTTP ' + response.status);
   }
