@@ -1,8 +1,28 @@
 """Local deterministic WebKit fixture. No real accounts, credentials, or website APIs."""
+import json
+import os
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+LOG_PATH = os.environ.get("SHAMEL_FIXTURE_LOG", "build/evidence/fixture-requests.jsonl")
+
+
+def record_request(handler: BaseHTTPRequestHandler) -> None:
+    entry = {
+        "time": datetime.now(timezone.utc).isoformat(),
+        "method": handler.command,
+        "path": handler.path,
+        "userAgent": handler.headers.get("User-Agent", ""),
+    }
+    line = json.dumps(entry, ensure_ascii=False)
+    print(f"fixture-request {line}", flush=True)
+    os.makedirs(os.path.dirname(LOG_PATH) or ".", exist_ok=True)
+    with open(LOG_PATH, "a", encoding="utf-8") as output:
+        output.write(line + "\n")
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        record_request(self)
         page = "Two" if self.path.startswith("/two") else "One"
         body = f'''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture {page}</title></head>
 <body style="font:18px system-ui;padding:16px"><h1>Shamel Fixture {page}</h1>
