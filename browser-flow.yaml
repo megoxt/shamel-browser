@@ -14,11 +14,38 @@ name: Browser, split panes, local state and WebKit persistence
     timeout: 30000
 - tapOn: "Set test session"
 - assertVisible: "Test session retained"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: reset
 - tapOn: "Go to second page"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: wait
+      PATH: /two
 - assertVisible: "Shamel Fixture Two"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: reset
 - tapOn: "رجوع"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: wait
+      PATH: /one
 - assertVisible: "Shamel Fixture One"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: reset
 - tapOn: "تقدم"
+- runScript:
+    file: fixture_control.js
+    env:
+      ACTION: wait
+      PATH: /two
 - assertVisible: "Shamel Fixture Two"
 - tapOn: "حفظ"
 - tapOn: "الرئيسية"
