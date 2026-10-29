@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HARAJ, initialState, persistableUrl, reducer, resolveAddress, restore, serialize } from './browser';
+import { HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize } from './browser';
 
 test('addresses accept websites and Arabic search but reject executable URLs and embedded credentials', () => {
   assert.equal(resolveAddress('haraj.com.sa'), HARAJ);
@@ -62,4 +62,55 @@ test('invalid saved data is repaired and divider remains reachable', () => {
   state = reducer(state, { type: 'ratio', value: 500 }); assert.equal(state.split.ratio, 0.8);
   const data = JSON.parse(serialize(state)); data.tabs.push(data.tabs[0]); data.activeId = 'missing'; data.split.topId = 'missing';
   const restored = restore(JSON.stringify(data)); assert.equal(restored.tabs.length, 2); assert.ok(restored.tabs.some(t => t.id === restored.activeId));
+});
+
+test('version 1 sessions migrate without losing saved sites and receive the new quick sites once', () => {
+  const old = initialState();
+  const legacy = JSON.parse(serialize(old));
+  legacy.version = 1;
+  legacy.favorites = [{ id: 'legacy', title: 'موقعي', url: 'https://example.com/' }, { id: 'haraj', title: 'حراج', url: HARAJ }];
+  const migrated = restore(JSON.stringify(legacy));
+  assert.equal(migrated.version, 2);
+  assert.ok(migrated.favorites.some(site => site.id === 'legacy'));
+  for (const site of QUICK_SITES) assert.ok(migrated.favorites.some(saved => saved.url === site.url));
+  assert.equal(migrated.favorites.filter(site => site.url === HARAJ).length, 1);
+  assert.deepEqual(restore(serialize(migrated)).favorites, migrated.favorites);
+});
+
+test('quick sites can be edited, removed and reordered without returning after a version 2 restore', () => {
+  let state = initialState();
+  const first = state.favorites[0]!;
+  state = reducer(state, { type: 'updateFavorite', id: first.id, title: 'حراج السعودية', url: HARAJ });
+  state = reducer(state, { type: 'moveFavorite', id: first.id, direction: 1 });
+  assert.equal(state.favorites[1]!.title, 'حراج السعودية');
+  state = reducer(state, { type: 'removeFavorite', id: first.id });
+  assert.ok(!state.favorites.some(site => site.id === first.id));
+  assert.ok(!restore(serialize(state)).favorites.some(site => site.id === first.id));
+});
+
+test('split panes can be assigned and swapped while preserving the parked tab URL', () => {
+  let state = reducer(initialState(), { type: 'open', url: HARAJ });
+  const originalId = state.activeId;
+  state = reducer(state, { type: 'navigated', id: originalId, url: 'https://haraj.com.sa/search/', title: 'بحث' });
+  state = reducer(state, { type: 'split' });
+  const bottomId = state.split.bottomId;
+  state = reducer(state, { type: 'new' });
+  const replacementId = state.activeId;
+  assert.equal(state.tabs.find(tab => tab.id === originalId)!.loadUrl, 'https://haraj.com.sa/search/');
+  state = reducer(state, { type: 'assignPane', pane: 'top', id: bottomId });
+  assert.equal(state.split.topId, bottomId);
+  assert.equal(state.split.bottomId, replacementId);
+  state = reducer(state, { type: 'swapPanes' });
+  assert.equal(state.split.topId, replacementId);
+  assert.equal(state.split.bottomId, bottomId);
+});
+
+test('leaving split parks the hidden pane at its latest URL before its WebView is released', () => {
+  let state = reducer(initialState(), { type: 'split' });
+  const hiddenId = state.split.bottomId;
+  state = reducer(state, { type: 'navigated', id: hiddenId, url: 'https://example.com/latest', title: 'مثال' });
+  state = reducer(state, { type: 'unsplit' });
+  const hidden = state.tabs.find(tab => tab.id === hiddenId)!;
+  assert.equal(hidden.url, 'https://example.com/latest');
+  assert.equal(hidden.loadUrl, 'https://example.com/latest');
 });

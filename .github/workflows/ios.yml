@@ -94,10 +94,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v0.1.0-build.${GITHUB_RUN_NUMBER}"
+          tag="v0.2.0-signed-build.${GITHUB_RUN_NUMBER}"
           shasum -a 256 build/Shamel.ipa > build/Shamel.ipa.sha256
           printf '%s\n' 'شامل — إصدار iPhone موقّع. التثبيت مرتبط بصلاحية ملف Provisioning والجهاز المسموح. لم يُختبر تسجيل دخول حراج على هاتف فعلي ضمن البناء الآلي.' > build/release-notes.md
-          gh release create "$tag" build/Shamel.ipa build/Shamel.ipa.sha256 --title "شامل 0.1.0 (${GITHUB_RUN_NUMBER})" --notes-file build/release-notes.md --target "$GITHUB_SHA"
+          gh release create "$tag" build/Shamel.ipa build/Shamel.ipa.sha256 --title "شامل 0.2.0 موقّع (${GITHUB_RUN_NUMBER})" --notes-file build/release-notes.md --target "$GITHUB_SHA"
       - name: Clean temporary signing material
         if: always()
         run: |

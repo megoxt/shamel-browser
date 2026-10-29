@@ -1,4 +1,4 @@
-name: iOS — Unsigned device IPA
+name: iOS — Shamel v0.2 unsigned device IPA
 
 on:
   workflow_dispatch:
@@ -34,6 +34,15 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
+      - name: Validate TypeScript
+        run: npm run typecheck
+
+      - name: Run browser state tests
+        run: npm test
+
+      - name: Export the iOS JavaScript bundle
+        run: npm run export:ios
+
       - name: Generate the native iOS project
         run: npx expo prebuild --platform ios --non-interactive
 
@@ -43,10 +52,10 @@ jobs:
       - name: Preserve the IPA and verification evidence as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Shamel-v0.1-unsigned
+          name: Shamel-v0.2-unsigned
           path: |
-            build/Shamel-v0.1.ipa
-            build/Shamel-v0.1.ipa.sha256
+            build/Shamel-v0.2.ipa
+            build/Shamel-v0.2.ipa.sha256
             build/unsigned-verification.txt
             build/device-build.log
           retention-days: 30
@@ -55,19 +64,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v0.1.0-unsigned-build.${GITHUB_RUN_NUMBER}"
+          tag="v0.2.0-unsigned-build.${GITHUB_RUN_NUMBER}"
           cat > build/unsigned-release-notes.md <<'EOF'
-          شامل 0.1.0 — ملف IPA غير موقّع مبني لـ iPhone فعلي (iphoneos/arm64)، ومخصص لإعادة التوقيع.
+          شامل 0.2.0 — واجهة تصفح مضغوطة، تقسيم شاشة محسّن، ومواقع سريعة قابلة للإدارة.
+
+          ملف IPA غير موقّع مبني لـ iPhone فعلي (iphoneos/arm64)، ومخصص لإعادة التوقيع. اجتاز TypeScript واختبارات حالة المتصفح وتصدير حزمة iOS قبل بناء Xcode.
 
           هذا الملف غير قابل للتثبيت قبل توقيعه بشهادة وProvisioning Profile متوافقين. لا يحتوي الإصدار على شهادة أو ملف Provisioning أو كلمة مرور.
           EOF
           gh release create "$tag" \
-            build/Shamel-v0.1.ipa \
-            build/Shamel-v0.1.ipa.sha256 \
+            build/Shamel-v0.2.ipa \
+            build/Shamel-v0.2.ipa.sha256 \
             build/unsigned-verification.txt \
-            --title "شامل 0.1.0 — Unsigned (${GITHUB_RUN_NUMBER})" \
+            --title "شامل 0.2.0 — Unsigned (${GITHUB_RUN_NUMBER})" \
             --notes-file build/unsigned-release-notes.md \
             --target "$GITHUB_SHA" \
             --prerelease
           echo "Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
-          echo "IPA: https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/Shamel-v0.1.ipa" >> "$GITHUB_STEP_SUMMARY"
+          echo "IPA: https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/Shamel-v0.2.ipa" >> "$GITHUB_STEP_SUMMARY"
