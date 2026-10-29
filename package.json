@@ -1,6 +1,6 @@
 {
   "name": "shamel-browser",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -15,6 +15,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "55.0.32",
+    "expo-font": "~55.0.8",
     "expo-status-bar": "~55.0.6",
     "react": "19.2.0",
     "react-native": "0.83.10",

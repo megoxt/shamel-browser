@@ -70,7 +70,7 @@ find "$package_root/Payload" -type d -name '_CodeSignature' -prune -exec rm -rf 
 find "$package_root/Payload" -type f -name 'embedded.mobileprovision' -delete
 xattr -cr "$package_root/Payload/Shamel.app"
 
-ipa_path="$PWD/build/Shamel-v0.2.ipa"
+ipa_path="$PWD/build/Shamel-v0.2.1.ipa"
 rm -f "$ipa_path"
 (
   cd "$package_root"
@@ -89,7 +89,7 @@ minimum_ios="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app_path/I
 sha256="$(shasum -a 256 "$ipa_path" | awk '{print $1}')"
 
 {
-  echo "IPA: Shamel-v0.2.ipa"
+  echo "IPA: Shamel-v0.2.1.ipa"
   echo "Bundle identifier: $bundle_identifier"
   echo "Platform: $platform_name"
   echo "Architectures: $architectures"
@@ -99,4 +99,4 @@ sha256="$(shasum -a 256 "$ipa_path" | awk '{print $1}')"
   echo "SHA-256: $sha256"
 } | tee build/unsigned-verification.txt
 
-printf '%s  %s\n' "$sha256" "Shamel-v0.2.ipa" > build/Shamel-v0.2.ipa.sha256
+printf '%s  %s\n' "$sha256" "Shamel-v0.2.1.ipa" > build/Shamel-v0.2.1.ipa.sha256
