@@ -1,5 +1,19 @@
 # حالة التحقق
 
+## IPA شامل 0.2.2 — 30 أكتوبر 2026
+
+- دُمج Pull Request رقم 1 في `main` عند commit `90def3dcda5df70da08c0dc056debfa1b484f331`، ويتضمن وضع «جنبًا إلى جنب» ومسار بناء الإصدار 0.2.2.
+- نجح تشغيل GitHub Actions رقم 41124192672 بالكامل: TypeScript، و15/15 اختبار حالة، وتصدير iOS، وExpo prebuild، وبناء Xcode 26.2 لمنصة جهاز حقيقي، والتحقق والنشر.
+- نُشر `Shamel-v0.2.2.ipa` غير الموقّع في الإصدار `v0.2.2-unsigned-build.4`، بحجم 7,091,575 بايت.
+- تحقق فحص مستقل بعد تنزيل الملف من `CFBundleShortVersionString=0.2.2` و`CFBundleVersion=4` و`DTPlatformName=iphoneos` وMach-O ARM64/منصة iOS، ووجود `ExpoFont.framework` وغياب `_CodeSignature` و`embedded.mobileprovision`.
+- SHA-256: `7fe924ac7f962531f37f0fc64de7d11b903d82524acb6395728fe5dde145dcdb`.
+
+تشغيل بناء الجهاز: https://github.com/megoxt/shamel-browser/actions/runs/41124192672
+
+الإصدار: https://github.com/megoxt/shamel-browser/releases/tag/v0.2.2-unsigned-build.4
+
+IPA: https://github.com/megoxt/shamel-browser/releases/download/v0.2.2-unsigned-build.4/Shamel-v0.2.2.ipa
+
 ## تطوير التقسيم جنبًا إلى جنب — 30 أكتوبر 2026
 
 - أضيف تخطيط «جنبًا إلى جنب» للآيفون العمودي مع نافذة يمنى ويسرى، وفاصل رأسي قابل للسحب من 20% إلى 80%، وتبديل المواقع، وتكبير/استعادة دون تغيير مفاتيح WebView.
