@@ -48,6 +48,7 @@ if [[ " $architectures " != *" arm64 "* ]]; then
 fi
 
 platform_name="$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$app_path/Info.plist")"
+app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_path/Info.plist")"
 if [[ "$platform_name" != "iphoneos" ]]; then
   echo "Unexpected platform '$platform_name'; refusing to package a Simulator build." >&2
   exit 1
@@ -70,7 +71,8 @@ find "$package_root/Payload" -type d -name '_CodeSignature' -prune -exec rm -rf 
 find "$package_root/Payload" -type f -name 'embedded.mobileprovision' -delete
 xattr -cr "$package_root/Payload/Shamel.app"
 
-ipa_path="$PWD/build/Shamel-v0.2.1.ipa"
+ipa_filename="Shamel-v${app_version}.ipa"
+ipa_path="$PWD/build/$ipa_filename"
 rm -f "$ipa_path"
 (
   cd "$package_root"
@@ -89,7 +91,8 @@ minimum_ios="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app_path/I
 sha256="$(shasum -a 256 "$ipa_path" | awk '{print $1}')"
 
 {
-  echo "IPA: Shamel-v0.2.1.ipa"
+  echo "IPA: $ipa_filename"
+  echo "Version: $app_version"
   echo "Bundle identifier: $bundle_identifier"
   echo "Platform: $platform_name"
   echo "Architectures: $architectures"
@@ -99,4 +102,4 @@ sha256="$(shasum -a 256 "$ipa_path" | awk '{print $1}')"
   echo "SHA-256: $sha256"
 } | tee build/unsigned-verification.txt
 
-printf '%s  %s\n' "$sha256" "Shamel-v0.2.1.ipa" > build/Shamel-v0.2.1.ipa.sha256
+printf '%s  %s\n' "$sha256" "$ipa_filename" > "build/${ipa_filename}.sha256"
