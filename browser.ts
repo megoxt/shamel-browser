@@ -3,13 +3,22 @@ export const STORAGE_KEY = 'shamel.browser.v1';
 
 export type Tab = { id: string; url: string; loadUrl: string; title: string };
 export type Favorite = { id: string; title: string; url: string };
+export type SplitOrientation = 'stacked' | 'side-by-side';
+export type SplitBox = { top: number; left: number; width: number; height: number };
 export type BrowserState = {
   version: 2;
   tabs: Tab[];
   activeId: string;
   home: boolean;
   favorites: Favorite[];
-  split: { enabled: boolean; topId: string; bottomId: string; ratio: number; expandedId: string | null };
+  split: {
+    enabled: boolean;
+    topId: string;
+    bottomId: string;
+    ratio: number;
+    orientation: SplitOrientation;
+    expandedId: string | null;
+  };
 };
 
 export const QUICK_SITES: Favorite[] = [
@@ -33,7 +42,7 @@ export function initialState(): BrowserState {
     activeId: tab.id,
     home: true,
     favorites: QUICK_SITES.map(site => ({ ...site })),
-    split: { enabled: false, topId: tab.id, bottomId: '', ratio: 0.5, expandedId: null },
+    split: { enabled: false, topId: tab.id, bottomId: '', ratio: 0.5, orientation: 'stacked', expandedId: null },
   };
 }
 
@@ -69,13 +78,53 @@ export function ratio(value: number): number {
   return Math.max(0.2, Math.min(0.8, Number.isFinite(value) ? value : 0.5));
 }
 
+export function splitOrientation(value: unknown): SplitOrientation {
+  return value === 'side-by-side' ? 'side-by-side' : 'stacked';
+}
+
+// In side-by-side mode the primary (topId) pane is intentionally on the right
+// to match the Arabic RTL interface, while bottomId is on the left.
+export function splitBoxes(
+  orientation: SplitOrientation,
+  value: number,
+  sceneWidth: number,
+  sceneHeight: number,
+  dividerSize: number,
+): { primary: SplitBox; secondary: SplitBox; divider: SplitBox } {
+  const safeWidth = Math.max(0, sceneWidth);
+  const safeHeight = Math.max(0, sceneHeight);
+  const safeDivider = Math.min(Math.max(0, dividerSize), orientation === 'stacked' ? safeHeight : safeWidth);
+  const share = ratio(value);
+
+  if (orientation === 'side-by-side') {
+    const available = Math.max(0, safeWidth - safeDivider);
+    const primaryWidth = Math.round(available * share);
+    const secondaryWidth = available - primaryWidth;
+    return {
+      primary: { top: 0, left: secondaryWidth + safeDivider, width: primaryWidth, height: safeHeight },
+      secondary: { top: 0, left: 0, width: secondaryWidth, height: safeHeight },
+      divider: { top: 0, left: secondaryWidth, width: safeDivider, height: safeHeight },
+    };
+  }
+
+  const available = Math.max(0, safeHeight - safeDivider);
+  const primaryHeight = Math.round(available * share);
+  const secondaryHeight = available - primaryHeight;
+  return {
+    primary: { top: 0, left: 0, width: safeWidth, height: primaryHeight },
+    secondary: { top: primaryHeight + safeDivider, left: 0, width: safeWidth, height: secondaryHeight },
+    divider: { top: primaryHeight, left: 0, width: safeWidth, height: safeDivider },
+  };
+}
+
 export type Action =
-  | { type: 'home' | 'browser' | 'split' | 'unsplit' | 'new' | 'swapPanes' }
+  | { type: 'home' | 'browser' | 'split' | 'unsplit' | 'new' | 'swapPanes' | 'toggleSplitOrientation' }
   | { type: 'open'; url: string; newTab?: boolean }
   | { type: 'select' | 'close' | 'expand'; id: string }
   | { type: 'assignPane'; pane: 'top' | 'bottom'; id: string }
   | { type: 'navigated'; id: string; url: string; title?: string }
   | { type: 'ratio'; value: number }
+  | { type: 'splitOrientation'; orientation: SplitOrientation }
   | { type: 'favorite'; title: string; url: string }
   | { type: 'updateFavorite'; id: string; title: string; url: string }
   | { type: 'moveFavorite'; id: string; direction: -1 | 1 }
@@ -148,6 +197,16 @@ export function reducer(state: BrowserState, action: Action): BrowserState {
       return state.split.enabled
         ? { ...state, split: { ...state.split, topId: state.split.bottomId, bottomId: state.split.topId } }
         : state;
+    case 'toggleSplitOrientation':
+      return {
+        ...state,
+        split: {
+          ...state.split,
+          orientation: state.split.orientation === 'stacked' ? 'side-by-side' : 'stacked',
+        },
+      };
+    case 'splitOrientation':
+      return { ...state, split: { ...state.split, orientation: action.orientation } };
     case 'close': {
       let tabs = state.tabs.filter(tab => tab.id !== action.id);
       if (!tabs.length) tabs = [blankTab()];
@@ -171,7 +230,19 @@ export function reducer(state: BrowserState, action: Action): BrowserState {
         tabs.push(tab);
         bottomId = tab.id;
       }
-      return { ...state, tabs, home: false, split: { enabled: true, topId, bottomId, ratio: state.split.ratio, expandedId: null } };
+      return {
+        ...state,
+        tabs,
+        home: false,
+        split: {
+          enabled: true,
+          topId,
+          bottomId,
+          ratio: state.split.ratio,
+          orientation: state.split.orientation,
+          expandedId: null,
+        },
+      };
     }
     case 'unsplit':
       return {
@@ -283,6 +354,7 @@ export function restore(raw: string | null): BrowserState {
         topId,
         bottomId,
         ratio: ratio(data.split?.ratio),
+        orientation: splitOrientation(data.split?.orientation),
         expandedId: splitEnabled && [topId, bottomId].includes(data.split?.expandedId) ? data.split.expandedId : null,
       },
     };

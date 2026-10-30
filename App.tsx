@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Appearance,
   AppState,
   Keyboard,
   Linking,
@@ -20,14 +21,41 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
 import type { WebViewNavigation } from 'react-native-webview';
-import { Action, BrowserState, Favorite, HARAJ, initialState, reducer, resolveAddress, Tab, webUrl } from './browser';
+import {
+  Action,
+  BrowserState,
+  Favorite,
+  HARAJ,
+  initialState,
+  reducer,
+  resolveAddress,
+  splitBoxes,
+  SplitBox,
+  SplitOrientation,
+  Tab,
+  webUrl,
+} from './browser';
 import { loadState, saveState } from './storage';
 
 type Navigation = { back: boolean; forward: boolean; loading: boolean };
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type PaneSlot = 'top' | 'bottom';
 
-const colors = {
+const darkMode = Appearance.getColorScheme() === 'dark';
+const colors = darkMode ? {
+  ink: '#eef8f3',
+  green: '#42b88d',
+  greenDark: '#9de0c4',
+  mint: '#183a30',
+  mintStrong: '#245143',
+  bg: '#0d1814',
+  card: '#14231e',
+  surface: '#1a2d26',
+  muted: '#a4b9b0',
+  line: '#2a443a',
+  danger: '#ff9e87',
+  errorBg: '#321f1a',
+} : {
   ink: '#102b26',
   green: '#0b6b50',
   greenDark: '#07513d',
@@ -35,9 +63,11 @@ const colors = {
   mintStrong: '#d4eee2',
   bg: '#f5f8f6',
   card: '#ffffff',
+  surface: '#f7f9f8',
   muted: '#64776f',
   line: '#dce7e1',
   danger: '#a13f2b',
+  errorBg: '#fff8f5',
 };
 
 function IconButton({
@@ -49,6 +79,7 @@ function IconButton({
   testID,
   badge,
   size = 21,
+  compact = false,
 }: {
   icon: IconName;
   label: string;
@@ -58,6 +89,7 @@ function IconButton({
   testID?: string;
   badge?: number;
   size?: number;
+  compact?: boolean;
 }) {
   return (
     <Pressable
@@ -68,7 +100,7 @@ function IconButton({
       disabled={disabled}
       onPress={onPress}
       hitSlop={6}
-      style={({ pressed }) => [styles.iconButton, active && styles.iconButtonActive, disabled && styles.disabled, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.iconButton, compact && styles.iconButtonCompact, active && styles.iconButtonActive, disabled && styles.disabled, pressed && styles.pressed]}
     >
       <Ionicons name={icon} size={size} color={active ? '#fff' : colors.green} />
       {typeof badge === 'number' && (
@@ -113,6 +145,7 @@ function TabPage({
   selected,
   split,
   expanded,
+  orientation,
   slot,
   box,
   register,
@@ -128,8 +161,9 @@ function TabPage({
   selected: boolean;
   split: boolean;
   expanded: boolean;
+  orientation: SplitOrientation;
   slot: PaneSlot | null;
-  box: { top: number; height: number };
+  box: SplitBox;
   register: (id: string, ref: WebView | null) => void;
   navigate: (id: string, nav: WebViewNavigation) => void;
   focus: (id: string) => void;
@@ -141,6 +175,8 @@ function TabPage({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const source = useMemo(() => ({ uri: tab.loadUrl }), [tab.loadUrl]);
+  const sideBySide = orientation === 'side-by-side';
+  const slotName = slot === 'top' ? (sideBySide ? 'اليمنى' : 'العلوية') : (sideBySide ? 'اليسرى' : 'السفلية');
 
   const openExternal = useCallback(() => {
     if (!tab.url) return;
@@ -156,16 +192,16 @@ function TabPage({
       onTouchStart={() => focus(tab.id)}
       style={[
         styles.pane,
-        { top: box.top, height: box.height, opacity: visible ? 1 : 0, zIndex: visible ? 2 : 0 },
+        { ...box, opacity: visible ? 1 : 0, zIndex: visible ? 2 : 0 },
         selected && split && styles.focusedPane,
       ]}
     >
       {split && slot && (
-        <View style={[styles.paneHeader, selected && styles.paneHeaderActive]}>
+        <View style={[styles.paneHeader, sideBySide && styles.paneHeaderCompact, selected && styles.paneHeaderActive]}>
           <View style={styles.paneHeaderActions}>
-            {slot === 'top' && !expanded && <IconButton icon="swap-vertical" label="تبديل موقعي النافذتين" onPress={swap} size={17} />}
-            <IconButton icon="albums-outline" label={`اختيار تبويب للنافذة ${slot === 'top' ? 'العلوية' : 'السفلية'}`} onPress={() => choose(slot)} size={17} />
-            <IconButton icon={expanded ? 'contract-outline' : 'expand-outline'} label={expanded ? 'استعادة التقسيم' : 'تكبير النافذة'} onPress={() => expand(tab.id)} size={17} />
+            {slot === 'top' && !expanded && <IconButton compact={sideBySide} icon={sideBySide ? 'swap-horizontal' : 'swap-vertical'} label="تبديل موقعي النافذتين" onPress={swap} size={16} />}
+            <IconButton compact={sideBySide} icon="albums-outline" label={`اختيار تبويب للنافذة ${slotName}`} onPress={() => choose(slot)} size={16} />
+            <IconButton compact={sideBySide} icon={expanded ? 'contract-outline' : 'expand-outline'} label={expanded ? 'استعادة التقسيم' : 'تكبير النافذة'} onPress={() => expand(tab.id)} size={16} />
           </View>
           <View style={styles.paneTitleWrap}>
             {selected && <View style={styles.activeDot} />}
@@ -186,6 +222,8 @@ function TabPage({
           testID={`webview-${tab.id}`}
           style={styles.web}
           source={source}
+          contentMode="mobile"
+          scalesPageToFit
           javaScriptEnabled
           domStorageEnabled
           sharedCookiesEnabled
@@ -245,6 +283,7 @@ function Browser() {
   const [navs, setNavs] = useState<Record<string, Navigation>>({});
   const webviews = useRef(new Map<string, WebView>());
   const [sceneHeight, setSceneHeight] = useState(400);
+  const [sceneWidth, setSceneWidth] = useState(width);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [tabsVisible, setTabsVisible] = useState(false);
   const [pickerPane, setPickerPane] = useState<PaneSlot | null>(null);
@@ -320,24 +359,38 @@ function Browser() {
   const popup = useCallback((url: string) => { if (webUrl(url)) dispatch({ type: 'open', url, newTab: true }); }, [dispatch]);
 
   const dragBase = useRef(0.5);
-  const dividerHeight = 18;
+  const dividerSize = 18;
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: () => { dragBase.current = stateRef.current.split.ratio; },
-    onPanResponderMove: (_, gesture) => setDragRatio(Math.max(0.2, Math.min(0.8, dragBase.current + gesture.dy / Math.max(1, sceneHeight - dividerHeight)))),
+    onPanResponderMove: (_, gesture) => {
+      const horizontal = stateRef.current.split.orientation === 'side-by-side';
+      const delta = horizontal
+        ? -gesture.dx / Math.max(1, sceneWidth - dividerSize)
+        : gesture.dy / Math.max(1, sceneHeight - dividerSize);
+      setDragRatio(Math.max(0.2, Math.min(0.8, dragBase.current + delta)));
+    },
     onPanResponderRelease: (_, gesture) => {
-      dispatch({ type: 'ratio', value: dragBase.current + gesture.dy / Math.max(1, sceneHeight - dividerHeight) });
+      const horizontal = stateRef.current.split.orientation === 'side-by-side';
+      const delta = horizontal
+        ? -gesture.dx / Math.max(1, sceneWidth - dividerSize)
+        : gesture.dy / Math.max(1, sceneHeight - dividerSize);
+      dispatch({ type: 'ratio', value: dragBase.current + delta });
       setDragRatio(null);
     },
     onPanResponderTerminate: () => setDragRatio(null),
-  }), [sceneHeight, dispatch]);
+  }), [sceneHeight, sceneWidth, dispatch]);
 
   const split = state.split.enabled;
   const expanded = state.split.expandedId;
-  const topHeight = Math.round((sceneHeight - dividerHeight) * (dragRatio ?? state.split.ratio));
+  const layout = splitBoxes(state.split.orientation, dragRatio ?? state.split.ratio, sceneWidth, sceneHeight, dividerSize);
+  const fullBox: SplitBox = { top: 0, left: 0, width: sceneWidth, height: sceneHeight };
   const navigation = navs[state.activeId];
-  const activePaneLabel = state.activeId === state.split.bottomId ? 'السفلي' : 'العلوي';
+  const sideBySide = state.split.orientation === 'side-by-side';
+  const activePaneLabel = state.activeId === state.split.bottomId
+    ? (sideBySide ? 'اليسرى' : 'السفلية')
+    : (sideBySide ? 'اليمنى' : 'العلوية');
   const residentIds = split ? [state.split.topId, state.split.bottomId] : [state.activeId];
   const residentTabs = state.tabs.filter(tab => residentIds.includes(tab.id));
   const quickCardWidth = Math.max(92, Math.floor((width - 60) / 3));
@@ -390,7 +443,7 @@ function Browser() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-      <StatusBar style="dark" />
+      <StatusBar style={darkMode ? 'light' : 'dark'} />
 
       {!state.home && (
         <View style={styles.browserTopBar}>
@@ -426,14 +479,20 @@ function Browser() {
 
       {storageError && <Text accessibilityRole="alert" style={styles.storageError}>تعذر حفظ الجلسة محليًا. تحقق من مساحة الجهاز.</Text>}
 
-      <View style={styles.scene} testID="browser-scene" onLayout={event => setSceneHeight(event.nativeEvent.layout.height)}>
+      <View
+        style={styles.scene}
+        testID="browser-scene"
+        onLayout={event => {
+          setSceneWidth(event.nativeEvent.layout.width);
+          setSceneHeight(event.nativeEvent.layout.height);
+        }}
+      >
         {residentTabs.map(tab => {
           const slot: PaneSlot | null = split ? (tab.id === state.split.topId ? 'top' : 'bottom') : null;
           const visible = !state.home && (split ? (expanded ? tab.id === expanded : true) : tab.id === state.activeId);
-          const isBottom = slot === 'bottom';
           const box = split && !expanded
-            ? { top: isBottom ? topHeight + dividerHeight : 0, height: isBottom ? sceneHeight - topHeight - dividerHeight : topHeight }
-            : { top: 0, height: sceneHeight };
+            ? (slot === 'bottom' ? layout.secondary : layout.primary)
+            : fullBox;
           return (
             <TabPage
               key={tab.id}
@@ -442,6 +501,7 @@ function Browser() {
               selected={tab.id === state.activeId}
               split={split}
               expanded={expanded === tab.id}
+              orientation={state.split.orientation}
               slot={slot}
               box={box}
               register={register}
@@ -459,17 +519,17 @@ function Browser() {
           <View
             testID="split-divider"
             accessibilityRole="adjustable"
-            accessibilityLabel="حجم القسم العلوي"
+            accessibilityLabel={`حجم النافذة ${sideBySide ? 'اليمنى' : 'العلوية'}`}
             accessibilityValue={{ min: 20, max: 80, now: Math.round(state.split.ratio * 100) }}
             accessibilityActions={[
-              { name: 'increment', label: 'تكبير القسم العلوي' },
-              { name: 'decrement', label: 'تصغير القسم العلوي' },
+              { name: 'increment', label: `تكبير النافذة ${sideBySide ? 'اليمنى' : 'العلوية'}` },
+              { name: 'decrement', label: `تصغير النافذة ${sideBySide ? 'اليمنى' : 'العلوية'}` },
             ]}
             onAccessibilityAction={event => dispatch({ type: 'ratio', value: state.split.ratio + (event.nativeEvent.actionName === 'increment' ? 0.05 : -0.05) })}
             {...pan.panHandlers}
-            style={[styles.divider, { top: topHeight }]}
+            style={[styles.divider, sideBySide && styles.dividerVertical, layout.divider]}
           >
-            <View style={styles.handle} />
+            <View style={[styles.handle, sideBySide && styles.handleVertical]} />
           </View>
         )}
 
@@ -559,14 +619,43 @@ function Browser() {
               })}
             </View>
 
-            <Pressable accessibilityRole="button" onPress={() => dispatch({ type: 'split' })} style={styles.splitFeature}>
-              <Ionicons name="chevron-back" size={20} color="#fff" />
+            <View style={styles.splitFeature}>
               <View style={styles.splitFeatureCopy}>
                 <Text style={styles.splitFeatureTitle}>تقسيم الشاشة</Text>
-                <Text style={styles.splitFeatureText}>موقعان مستقلان وفاصل قابل للسحب</Text>
+                <Text style={styles.splitFeatureText}>اختر التخطيط، ويمكن تغييره أثناء التصفح</Text>
+                <View style={styles.splitOptions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="بدء تقسيم فوق وتحت"
+                    onPress={() => {
+                      dispatch({ type: 'splitOrientation', orientation: 'stacked' });
+                      dispatch({ type: 'split' });
+                    }}
+                    style={({ pressed }) => [styles.splitOption, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="swap-vertical" size={17} color={colors.green} />
+                    <Text style={styles.splitOptionText}>فوق وتحت</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="بدء تقسيم جنبًا إلى جنب"
+                    onPress={() => {
+                      dispatch({ type: 'splitOrientation', orientation: 'side-by-side' });
+                      dispatch({ type: 'split' });
+                    }}
+                    style={({ pressed }) => [styles.splitOption, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="swap-horizontal" size={17} color={colors.green} />
+                    <Text style={styles.splitOptionText}>جنبًا إلى جنب</Text>
+                  </Pressable>
+                </View>
               </View>
-              <View style={styles.splitGlyph}><View style={styles.splitGlyphPane} /><View style={styles.splitGlyphLine} /><View style={styles.splitGlyphPane} /></View>
-            </Pressable>
+              <View style={styles.splitGlyph}>
+                <View style={styles.splitGlyphColumn} />
+                <View style={styles.splitGlyphVerticalLine} />
+                <View style={styles.splitGlyphColumn} />
+              </View>
+            </View>
 
             <Text style={styles.privacyNote}>تُحفظ التبويبات والمواقع على جهازك. تسجيل الدخول يتم داخل المواقع الأصلية، ولا يحفظ شامل كلمات المرور أو رموز التحقق.</Text>
           </ScrollView>
@@ -583,6 +672,15 @@ function Browser() {
             onPress={() => navigation?.loading ? webviews.current.get(state.activeId)?.stopLoading() : webviews.current.get(state.activeId)?.reload()}
           />
           <IconButton icon="copy-outline" label="التبويبات" badge={state.tabs.length} onPress={() => setTabsVisible(true)} />
+          {split && (
+            <IconButton
+              icon={sideBySide ? 'swap-vertical' : 'swap-horizontal'}
+              label={sideBySide ? 'التبديل إلى فوق وتحت' : 'التبديل إلى جنبًا إلى جنب'}
+              testID="toggle-split-orientation"
+              active
+              onPress={() => dispatch({ type: 'toggleSplitOrientation' })}
+            />
+          )}
           <IconButton icon={split ? 'remove-outline' : 'git-compare-outline'} label={split ? 'إنهاء التقسيم' : 'تقسيم الشاشة'} active={split} onPress={() => dispatch({ type: split ? 'unsplit' : 'split' })} />
           <IconButton icon="home-outline" label="الرئيسية" onPress={() => dispatch({ type: 'home' })} />
         </View>
@@ -617,7 +715,11 @@ function Browser() {
         </ScrollView>
       </Sheet>
 
-      <Sheet visible={!!pickerPane} title={`اختيار تبويب للنافذة ${pickerPane === 'top' ? 'العلوية' : 'السفلية'}`} onClose={() => setPickerPane(null)}>
+      <Sheet
+        visible={!!pickerPane}
+        title={`اختيار تبويب للنافذة ${pickerPane === 'top' ? (sideBySide ? 'اليمنى' : 'العلوية') : (sideBySide ? 'اليسرى' : 'السفلية')}`}
+        onClose={() => setPickerPane(null)}
+      >
         <ScrollView style={styles.sheetList} contentContainerStyle={styles.sheetListContent}>
           {state.tabs.map(tab => {
             const selected = pickerPane === 'top' ? tab.id === state.split.topId : tab.id === state.split.bottomId;
@@ -688,6 +790,7 @@ const styles = StyleSheet.create({
   hint: { color: colors.muted, textAlign: 'center', lineHeight: 22, fontSize: 13 },
 
   iconButton: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  iconButtonCompact: { width: 30, height: 30, borderRadius: 9 },
   iconButtonActive: { backgroundColor: colors.green },
   disabled: { opacity: 0.28 },
   pressed: { opacity: 0.58, transform: [{ scale: 0.96 }] },
@@ -695,34 +798,37 @@ const styles = StyleSheet.create({
   badgeText: { color: '#fff', fontSize: 8, fontWeight: '800' },
 
   browserTopBar: { minHeight: 52, paddingHorizontal: 6, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  addressBox: { flex: 1, minHeight: 40, paddingHorizontal: 11, borderRadius: 13, flexDirection: 'row-reverse', alignItems: 'center', gap: 7, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line },
+  addressBox: { flex: 1, minHeight: 40, paddingHorizontal: 11, borderRadius: 13, flexDirection: 'row-reverse', alignItems: 'center', gap: 7, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
   address: { flex: 1, minWidth: 30, paddingVertical: 8, color: colors.ink, fontSize: 13, textAlign: 'right' },
   paneChip: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, paddingHorizontal: 6, height: 22, borderRadius: 7, backgroundColor: colors.mint },
   paneChipText: { color: colors.greenDark, fontSize: 9, fontWeight: '700' },
   activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.green },
-  storageError: { paddingHorizontal: 12, paddingVertical: 5, textAlign: 'right', color: colors.danger, backgroundColor: '#fff0ec', fontSize: 10 },
+  storageError: { paddingHorizontal: 12, paddingVertical: 5, textAlign: 'right', color: colors.danger, backgroundColor: colors.errorBg, fontSize: 10 },
 
-  scene: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: '#fff' },
-  pane: { position: 'absolute', left: 0, right: 0, backgroundColor: '#fff', overflow: 'hidden' },
+  scene: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: colors.card },
+  pane: { position: 'absolute', backgroundColor: colors.card, overflow: 'hidden' },
   focusedPane: { borderColor: colors.green, borderWidth: 1.5 },
-  paneHeader: { height: 32, paddingHorizontal: 5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f7f9f8', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  paneHeaderActive: { backgroundColor: '#eff7f3' },
+  paneHeader: { height: 32, paddingHorizontal: 5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  paneHeaderCompact: { paddingHorizontal: 1 },
+  paneHeaderActive: { backgroundColor: colors.mint },
   paneHeaderActions: { flexDirection: 'row', alignItems: 'center' },
   paneTitleWrap: { flex: 1, minWidth: 0, paddingHorizontal: 7, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
   paneTitle: { flex: 1, textAlign: 'right', color: colors.muted, fontSize: 10, fontWeight: '600' },
-  web: { flex: 1, backgroundColor: '#fff' },
+  web: { flex: 1, backgroundColor: colors.card },
   blank: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 9 },
   blankIcon: { width: 60, height: 60, borderRadius: 22, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
   blankTitle: { color: colors.ink, fontSize: 19, fontWeight: '800' },
   loadingTrack: { position: 'absolute', top: 0, left: 0, right: 0, height: 2, zIndex: 6, backgroundColor: colors.mint },
   loadingLine: { height: 2, width: '72%', backgroundColor: colors.green },
-  errorCard: { position: 'absolute', bottom: 10, left: 10, right: 10, padding: 10, borderRadius: 14, backgroundColor: '#fff8f5', borderWidth: 1, borderColor: '#f2d5cc', flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 7 },
+  errorCard: { position: 'absolute', bottom: 10, left: 10, right: 10, padding: 10, borderRadius: 14, backgroundColor: colors.errorBg, borderWidth: 1, borderColor: colors.line, flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 7 },
   errorCopy: { flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 7 },
   errorText: { flex: 1, textAlign: 'right', color: colors.danger, fontSize: 10, lineHeight: 16 },
-  externalButton: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 9, backgroundColor: '#f7e4de' },
+  externalButton: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 9, backgroundColor: colors.mint },
   externalButtonText: { color: colors.danger, fontSize: 10, fontWeight: '700' },
   divider: { position: 'absolute', left: 0, right: 0, height: 18, backgroundColor: '#e1eee7', zIndex: 5, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#c9ded3' },
   handle: { width: 52, height: 4, borderRadius: 2, backgroundColor: '#78a692' },
+  dividerVertical: { right: undefined, bottom: 0, height: undefined, borderTopWidth: 0, borderBottomWidth: 0, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth },
+  handleVertical: { width: 4, height: 52 },
 
   home: { ...StyleSheet.absoluteFillObject, zIndex: 8, backgroundColor: colors.bg },
   homeContent: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 34 },
@@ -737,31 +843,34 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.green, fontSize: 11, fontWeight: '800', textAlign: 'right', marginBottom: 8 },
   heroTitle: { color: colors.ink, fontSize: 31, lineHeight: 41, fontWeight: '900', textAlign: 'right' },
   heroHint: { color: colors.muted, fontSize: 12, textAlign: 'right', marginTop: 7 },
-  homeSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 17, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line, shadowColor: '#0d3429', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  homeSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 17, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, shadowColor: '#0d3429', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   homeSearchInput: { flex: 1, paddingVertical: 11, color: colors.ink, textAlign: 'right', fontSize: 14 },
   resumeCard: { marginTop: 11, minHeight: 65, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 17, backgroundColor: colors.mint },
   resumeCopy: { flex: 1, alignItems: 'flex-end' },
   resumeLabel: { color: colors.green, fontSize: 10, fontWeight: '700' },
   resumeTitle: { maxWidth: '100%', color: colors.ink, fontSize: 13, fontWeight: '700', marginTop: 3 },
-  resumeIcon: { width: 39, height: 39, borderRadius: 13, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  resumeIcon: { width: 39, height: 39, borderRadius: 13, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   sectionHeading: { marginTop: 25, marginBottom: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: '900', textAlign: 'right' },
   sectionHint: { color: colors.muted, fontSize: 9, textAlign: 'right', marginTop: 4 },
   addSiteButton: { height: 36, paddingHorizontal: 11, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.mint },
   addSiteText: { color: colors.green, fontSize: 11, fontWeight: '800' },
   favorites: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 12 },
-  favorite: { minHeight: 112, padding: 11, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line, alignItems: 'flex-end' },
+  favorite: { minHeight: 112, padding: 11, borderRadius: 18, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, alignItems: 'flex-end' },
   favoritePressed: { opacity: 0.65, transform: [{ scale: 0.98 }] },
   favoriteIcon: { width: 43, height: 43, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 9 },
   favoriteName: { maxWidth: '100%', color: colors.ink, fontSize: 12, fontWeight: '800', textAlign: 'right' },
   favoriteHost: { maxWidth: '100%', color: colors.muted, fontSize: 8, textAlign: 'right', marginTop: 4 },
-  splitFeature: { minHeight: 82, marginTop: 22, padding: 14, borderRadius: 21, backgroundColor: colors.green, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  splitFeature: { minHeight: 112, marginTop: 22, padding: 14, borderRadius: 21, backgroundColor: darkMode ? '#123f31' : colors.green, flexDirection: 'row', alignItems: 'center', gap: 12 },
   splitFeatureCopy: { flex: 1, alignItems: 'flex-end' },
   splitFeatureTitle: { color: '#fff', fontSize: 16, fontWeight: '900' },
   splitFeatureText: { color: '#cce8dc', fontSize: 10, marginTop: 5 },
-  splitGlyph: { width: 42, height: 53, borderRadius: 12, padding: 6, backgroundColor: '#fff', gap: 3 },
-  splitGlyphPane: { flex: 1, borderRadius: 4, backgroundColor: colors.mintStrong },
-  splitGlyphLine: { height: 3, borderRadius: 2, backgroundColor: colors.green },
+  splitOptions: { marginTop: 11, flexDirection: 'row-reverse', alignItems: 'center', gap: 7 },
+  splitOption: { minHeight: 34, paddingHorizontal: 9, borderRadius: 10, backgroundColor: colors.card, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  splitOptionText: { color: colors.green, fontSize: 10, fontWeight: '800' },
+  splitGlyph: { width: 48, height: 56, borderRadius: 12, padding: 6, backgroundColor: colors.card, flexDirection: 'row', gap: 3 },
+  splitGlyphColumn: { flex: 1, borderRadius: 4, backgroundColor: colors.mintStrong },
+  splitGlyphVerticalLine: { width: 3, borderRadius: 2, backgroundColor: colors.green },
   privacyNote: { color: colors.muted, fontSize: 10, lineHeight: 18, textAlign: 'right', marginTop: 22 },
 
   toolbar: { height: 51, paddingHorizontal: 7, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
@@ -778,7 +887,7 @@ const styles = StyleSheet.create({
   secondarySheetButtonText: { color: colors.green, fontSize: 12, fontWeight: '800' },
   sheetList: { flexGrow: 0 },
   sheetListContent: { paddingHorizontal: 14, paddingBottom: 22, gap: 8 },
-  tabRow: { minHeight: 61, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', gap: 9 },
+  tabRow: { minHeight: 61, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 9 },
   tabRowActive: { borderColor: '#8bb8a5', backgroundColor: colors.mint },
   closeTab: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   tabRowCopy: { flex: 1, alignItems: 'flex-end' },
@@ -786,7 +895,7 @@ const styles = StyleSheet.create({
   tabRowUrl: { maxWidth: '100%', color: colors.muted, fontSize: 9, textAlign: 'right', marginTop: 4 },
   favoriteForm: { paddingHorizontal: 16, paddingBottom: 22 },
   fieldLabel: { color: colors.ink, fontSize: 11, fontWeight: '800', textAlign: 'right', marginBottom: 6, marginTop: 9 },
-  formInput: { minHeight: 47, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: '#fff', color: colors.ink, fontSize: 13 },
+  formInput: { minHeight: 47, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, color: colors.ink, fontSize: 13 },
   saveSiteButton: { height: 48, marginTop: 18, borderRadius: 15, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center' },
   saveSiteButtonText: { color: '#fff', fontSize: 13, fontWeight: '900' },
 });
