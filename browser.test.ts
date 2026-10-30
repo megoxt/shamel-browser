@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize } from './browser';
+import { HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize, splitBoxes } from './browser';
 
 test('addresses accept websites and Arabic search but reject executable URLs and embedded credentials', () => {
   assert.equal(resolveAddress('haraj.com.sa'), HARAJ);
@@ -39,9 +39,47 @@ test('state survives a full serialization round trip including order, favorites,
   state = reducer(state, { type: 'open', url: 'https://example.com/', newTab: true });
   state = reducer(state, { type: 'split' });
   state = reducer(state, { type: 'ratio', value: 0.63 });
+  state = reducer(state, { type: 'splitOrientation', orientation: 'side-by-side' });
   state = reducer(state, { type: 'favorite', title: 'مثال', url: 'https://example.com/' });
   const restored = restore(serialize(state));
   assert.deepEqual(restored, state);
+});
+
+test('side-by-side split places independent RTL panes at 50/50, 60/40 and 70/30', () => {
+  const fifty = splitBoxes('side-by-side', 0.5, 390, 700, 18);
+  assert.deepEqual(fifty.primary, { top: 0, left: 204, width: 186, height: 700 });
+  assert.deepEqual(fifty.secondary, { top: 0, left: 0, width: 186, height: 700 });
+  assert.deepEqual(fifty.divider, { top: 0, left: 186, width: 18, height: 700 });
+
+  const sixty = splitBoxes('side-by-side', 0.6, 390, 700, 18);
+  assert.equal(sixty.primary.width, 223);
+  assert.equal(sixty.secondary.width, 149);
+  const seventy = splitBoxes('side-by-side', 0.7, 390, 700, 18);
+  assert.equal(seventy.primary.width, 260);
+  assert.equal(seventy.secondary.width, 112);
+  assert.equal(seventy.primary.width + seventy.secondary.width + seventy.divider.width, 390);
+});
+
+test('changing split orientation and expanding a pane preserves both tab identities and saved ratio', () => {
+  let state = reducer(initialState(), { type: 'split' });
+  const ids = [state.split.topId, state.split.bottomId];
+  state = reducer(state, { type: 'ratio', value: 0.7 });
+  state = reducer(state, { type: 'toggleSplitOrientation' });
+  state = reducer(state, { type: 'expand', id: state.split.bottomId });
+  state = reducer(state, { type: 'expand', id: state.split.bottomId });
+  assert.deepEqual([state.split.topId, state.split.bottomId], ids);
+  assert.equal(state.split.orientation, 'side-by-side');
+  assert.equal(state.split.ratio, 0.7);
+  assert.equal(state.split.expandedId, null);
+});
+
+test('older version 2 sessions default to stacked split while restoring side-by-side sessions', () => {
+  const state = reducer(initialState(), { type: 'split' });
+  const legacy = JSON.parse(serialize(state));
+  delete legacy.split.orientation;
+  assert.equal(restore(JSON.stringify(legacy)).split.orientation, 'stacked');
+  legacy.split.orientation = 'side-by-side';
+  assert.equal(restore(JSON.stringify(legacy)).split.orientation, 'side-by-side');
 });
 test('closing a pane repairs split selection; closing the final tab creates a blank tab without clearing site storage', () => {
   let state = reducer(initialState(), { type: 'split' });

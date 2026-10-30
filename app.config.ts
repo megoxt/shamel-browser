@@ -6,7 +6,7 @@ const config: ExpoConfig = {
   version: '0.2.1',
   icon: './icon.png',
   orientation: 'portrait',
-  userInterfaceStyle: 'light',
+  userInterfaceStyle: 'automatic',
   ios: {
     bundleIdentifier: process.env.IOS_BUNDLE_IDENTIFIER || 'sa.shamel.browser',
     buildNumber: process.env.IOS_BUILD_NUMBER || '1',
