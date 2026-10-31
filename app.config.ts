@@ -3,7 +3,7 @@ import type { ExpoConfig } from 'expo/config';
 const config: ExpoConfig = {
   name: 'شامل',
   slug: 'shamel-browser',
-  version: '0.2.2',
+  version: '0.2.3',
   icon: './icon.png',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
