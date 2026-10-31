@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitPageZoom, HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize, splitBoxes } from './browser';
+import { fitPageScale, HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize, splitBoxes } from './browser';
 
 test('addresses accept websites and Arabic search but reject executable URLs and embedded credentials', () => {
   assert.equal(resolveAddress('haraj.com.sa'), HARAJ);
@@ -82,14 +82,15 @@ test('older version 2 sessions default to stacked split while restoring side-by-
   assert.equal(restore(JSON.stringify(legacy)).split.orientation, 'side-by-side');
 });
 
-test('full mobile page fit derives a live scale from a 390 point layout without enlarging full width', () => {
-  assert.equal(fitPageZoom(195, true), 0.5);
-  assert.equal(fitPageZoom(234, true), 0.6);
-  assert.equal(fitPageZoom(273, true), 0.7);
-  assert.equal(fitPageZoom(390, true), 1);
-  assert.equal(fitPageZoom(430, true), 1);
-  assert.equal(fitPageZoom(100, false), 1);
-  assert.equal(fitPageZoom(1, true), 0.2);
+test('full mobile page fit maps the measured viewport exactly onto a 390 point WebView frame', () => {
+  assert.equal(390 * fitPageScale(195, true), 195);
+  assert.equal(390 * fitPageScale(234, true), 234);
+  assert.equal(390 * fitPageScale(273, true), 273);
+  assert.equal(fitPageScale(390, true), 1);
+  assert.equal(fitPageScale(430, true), 1);
+  assert.equal(fitPageScale(100, false), 1);
+  assert.equal(fitPageScale(0, true), 1);
+  assert.equal(390 * fitPageScale(74, true), 74);
 });
 
 test('fit mode is independent for each pane and survives serialization', () => {

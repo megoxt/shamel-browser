@@ -32,16 +32,12 @@ xcrun simctl install "$device_id" "$app_path"
 xcrun simctl spawn "$device_id" log erase 2>/dev/null || true
 xcrun simctl launch "$device_id" "$bundle_identifier" | tee "$evidence_dir/launch.txt"
 
-# The test-only build starts with Noon and Haraj in independent fitted panes.
-sleep 18
-xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-noon.png"
-swift validate_launch_screenshot.swift "$evidence_dir/haraj-noon.png" | tee "$evidence_dir/haraj-noon-validation.txt"
-
-# At 60 seconds the active Noon pane navigates to Google without remounting the
-# other Haraj pane. The longer gap makes the first real-site capture unambiguous.
-sleep 50
-xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-google.png"
-swift validate_launch_screenshot.swift "$evidence_dir/haraj-google.png" | tee "$evidence_dir/haraj-google-validation.txt"
+# The test-only build starts with Google and Haraj in independent 50/50 panes.
+# The WebViews are real 390-point native frames scaled uniformly to the measured
+# pane widths; no pageZoom, viewport mutation, or site CSS is used.
+sleep 22
+xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-google-50-50.png"
+swift validate_launch_screenshot.swift "$evidence_dir/haraj-google-50-50.png" | tee "$evidence_dir/haraj-google-50-50-validation.txt"
 
 xcrun simctl spawn "$device_id" log show --style compact --last 5m \
   --predicate 'process == "shaml"' > "$evidence_dir/runtime.log" 2>&1 || true
