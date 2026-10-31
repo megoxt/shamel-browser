@@ -170,6 +170,7 @@ function TabPage({
   swap,
   popup,
   diagnoseFit,
+  reportFit,
 }: {
   tab: Tab;
   visible: boolean;
@@ -190,6 +191,7 @@ function TabPage({
   swap: () => void;
   popup: (url: string) => void;
   diagnoseFit: boolean;
+  reportFit: (id: string, value: string) => void;
 }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -273,7 +275,7 @@ function TabPage({
           onOpenWindow={event => popup(event.nativeEvent.targetUrl)}
           {...(diagnoseFit ? {
             injectedJavaScript: FIT_METRICS_SCRIPT,
-            onMessage: (event: WebViewMessageEvent) => console.log(event.nativeEvent.data),
+            onMessage: (event: WebViewMessageEvent) => reportFit(tab.id, event.nativeEvent.data),
           } : {})}
           onContentProcessDidTerminate={() => setError('أوقف iOS عملية الصفحة لتوفير الذاكرة. أعد تحميلها للمتابعة.')}
         />
@@ -321,6 +323,7 @@ function Browser() {
   const [tabsVisible, setTabsVisible] = useState(false);
   const [pickerPane, setPickerPane] = useState<PaneSlot | null>(null);
   const [favoriteEditor, setFavoriteEditor] = useState<{ id?: string; title: string; url: string } | null>(null);
+  const [fitMetrics, setFitMetrics] = useState<Record<string, string>>({});
 
   const dispatch = useCallback((action: Action) => {
     setState(previous => {
@@ -351,7 +354,7 @@ function Browser() {
 
   useEffect(() => {
     if (!ready || !fitSmokeEnabled) return;
-    const timer = setTimeout(() => dispatch({ type: 'open', url: 'https://www.google.com/' }), 22000);
+    const timer = setTimeout(() => dispatch({ type: 'open', url: 'https://www.google.com/' }), 60000);
     return () => clearTimeout(timer);
   }, [dispatch, ready]);
 
@@ -397,6 +400,19 @@ function Browser() {
   const focus = useCallback((id: string) => dispatch({ type: 'select', id }), [dispatch]);
   const expand = useCallback((id: string) => dispatch({ type: 'expand', id }), [dispatch]);
   const popup = useCallback((url: string) => { if (webUrl(url)) dispatch({ type: 'open', url, newTab: true }); }, [dispatch]);
+  const reportFit = useCallback((id: string, value: string) => {
+    if (!fitSmokeEnabled || !value.startsWith('FIT_METRICS ')) return;
+    try {
+      const metric = JSON.parse(value.slice('FIT_METRICS '.length));
+      const host = new URL(metric.url).hostname.replace(/^www\./, '');
+      setFitMetrics(previous => ({
+        ...previous,
+        [id]: `${host}: viewport ${metric.innerWidth}/${metric.clientWidth}, content ${metric.scrollWidth}`,
+      }));
+    } catch {
+      setFitMetrics(previous => ({ ...previous, [id]: value.slice(0, 120) }));
+    }
+  }, []);
 
   const dragBase = useRef(0.5);
   const dividerSize = 18;
@@ -557,6 +573,7 @@ function Browser() {
               swap={() => dispatch({ type: 'swapPanes' })}
               popup={popup}
               diagnoseFit={fitSmokeEnabled}
+              reportFit={reportFit}
             />
           );
         })}
@@ -576,6 +593,12 @@ function Browser() {
             style={[styles.divider, sideBySide && styles.dividerVertical, layout.divider]}
           >
             <View style={[styles.handle, sideBySide && styles.handleVertical]} />
+          </View>
+        )}
+
+        {fitSmokeEnabled && (
+          <View pointerEvents="none" style={styles.fitMetricsOverlay}>
+            {Object.values(fitMetrics).map(value => <Text key={value} style={styles.fitMetricsText}>{value}</Text>)}
           </View>
         )}
 
@@ -861,6 +884,8 @@ const styles = StyleSheet.create({
   paneTitleWrap: { flex: 1, minWidth: 0, paddingHorizontal: 7, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
   paneTitle: { flex: 1, textAlign: 'right', color: colors.muted, fontSize: 10, fontWeight: '600' },
   fitBadge: { color: colors.greenDark, fontSize: 8, fontWeight: '900' },
+  fitMetricsOverlay: { position: 'absolute', left: 6, right: 6, bottom: 5, zIndex: 20, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 7, backgroundColor: 'rgba(0,0,0,0.72)' },
+  fitMetricsText: { color: '#fff', fontSize: 8, textAlign: 'left' },
   web: { flex: 1, backgroundColor: colors.card },
   blank: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 9 },
   blankIcon: { width: 60, height: 60, borderRadius: 22, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },

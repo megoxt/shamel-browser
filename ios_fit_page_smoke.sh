@@ -37,9 +37,9 @@ sleep 18
 xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-noon.png"
 swift validate_launch_screenshot.swift "$evidence_dir/haraj-noon.png" | tee "$evidence_dir/haraj-noon-validation.txt"
 
-# At 22 seconds the active Noon pane navigates to Google without remounting the
-# other Haraj pane. Give the real sites time to settle before the second image.
-sleep 20
+# At 60 seconds the active Noon pane navigates to Google without remounting the
+# other Haraj pane. The longer gap makes the first real-site capture unambiguous.
+sleep 50
 xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-google.png"
 swift validate_launch_screenshot.swift "$evidence_dir/haraj-google.png" | tee "$evidence_dir/haraj-google-validation.txt"
 
