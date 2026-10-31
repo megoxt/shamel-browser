@@ -36,7 +36,7 @@ jobs:
       - name: Build Release, launch it, inspect its log and reject a blank screenshot
         if: ${{ !inputs.fit_full_mobile_page }}
         run: bash ios_launch_smoke.sh
-      - name: Build Release and capture fitted Haraj, Noon and Google panes
+      - name: Build Release and capture fitted Haraj and Google at 50/50
         if: ${{ inputs.fit_full_mobile_page }}
         run: bash ios_fit_page_smoke.sh
       - name: Upload launch evidence

@@ -94,9 +94,9 @@ export function splitOrientation(value: unknown): SplitOrientation {
   return value === 'side-by-side' ? 'side-by-side' : 'stacked';
 }
 
-export function fitPageZoom(paneWidth: number, enabled: boolean, layoutWidth = MOBILE_LAYOUT_WIDTH): number {
-  if (!enabled || !Number.isFinite(paneWidth) || !Number.isFinite(layoutWidth) || layoutWidth <= 0) return 1;
-  return Math.max(0.2, Math.min(1, paneWidth / layoutWidth));
+export function fitPageScale(viewportWidth: number, enabled: boolean, layoutWidth = MOBILE_LAYOUT_WIDTH): number {
+  if (!enabled || !Number.isFinite(viewportWidth) || viewportWidth <= 0 || !Number.isFinite(layoutWidth) || layoutWidth <= 0) return 1;
+  return Math.max(0.1, Math.min(1, viewportWidth / layoutWidth));
 }
 
 // In side-by-side mode the primary (topId) pane is intentionally on the right

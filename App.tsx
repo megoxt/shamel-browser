@@ -25,9 +25,10 @@ import {
   Action,
   BrowserState,
   Favorite,
-  fitPageZoom,
+  fitPageScale,
   HARAJ,
   initialState,
+  MOBILE_LAYOUT_WIDTH,
   reducer,
   resolveAddress,
   splitBoxes,
@@ -48,6 +49,7 @@ const FIT_METRICS_SCRIPT = `setTimeout(function () {
     innerWidth: window.innerWidth,
     clientWidth: document.documentElement.clientWidth,
     scrollWidth: document.documentElement.scrollWidth,
+    bodyWidth: document.body ? document.body.getBoundingClientRect().width : 0,
     devicePixelRatio: window.devicePixelRatio
   }));
 }, 1200); true;`;
@@ -158,7 +160,6 @@ function TabPage({
   expanded,
   orientation,
   fitFullPage,
-  pageZoom,
   slot,
   box,
   register,
@@ -179,7 +180,6 @@ function TabPage({
   expanded: boolean;
   orientation: SplitOrientation;
   fitFullPage: boolean;
-  pageZoom: number;
   slot: PaneSlot | null;
   box: SplitBox;
   register: (id: string, ref: WebView | null) => void;
@@ -195,9 +195,12 @@ function TabPage({
 }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [webViewport, setWebViewport] = useState({ width: 0, height: 0 });
   const source = useMemo(() => ({ uri: tab.loadUrl }), [tab.loadUrl]);
   const sideBySide = orientation === 'side-by-side';
   const slotName = slot === 'top' ? (sideBySide ? 'اليمنى' : 'العلوية') : (sideBySide ? 'اليسرى' : 'السفلية');
+  const fitScale = fitPageScale(webViewport.width, fitFullPage);
+  const useFittedFrame = fitFullPage && webViewport.width > 0 && webViewport.height > 0 && fitScale < 1;
 
   const openExternal = useCallback(() => {
     if (!tab.url) return;
@@ -240,45 +243,60 @@ function TabPage({
           <Text style={styles.hint}>اكتب رابطًا أو عبارة بحث في شريط العنوان.</Text>
         </View>
       ) : (
-        <WebView
-          ref={ref => register(tab.id, ref)}
-          testID={`webview-${tab.id}`}
-          style={styles.web}
-          source={source}
-          contentMode="mobile"
-          pageZoom={pageZoom}
-          javaScriptEnabled
-          domStorageEnabled
-          sharedCookiesEnabled
-          thirdPartyCookiesEnabled
-          cacheEnabled
-          incognito={false}
-          allowsBackForwardNavigationGestures
-          allowsInlineMediaPlayback
-          allowsLinkPreview
-          pullToRefreshEnabled
-          showsHorizontalScrollIndicator={!fitFullPage}
-          setSupportMultipleWindows
-          originWhitelist={['*']}
-          onShouldStartLoadWithRequest={request => {
-            if (request.url === 'about:blank' || !!webUrl(request.url)) return true;
-            if (/^(mailto|tel):/i.test(request.url)) void Linking.openURL(request.url).catch(() => {});
-            return false;
+        <View
+          style={styles.webViewport}
+          onLayout={event => {
+            const { width, height } = event.nativeEvent.layout;
+            setWebViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
           }}
-          onNavigationStateChange={nav => navigate(tab.id, nav)}
-          onLoadStart={() => { setError(''); setLoading(true); }}
-          onLoadEnd={() => setLoading(false)}
-          onError={() => { setLoading(false); setError('تعذر تحميل الصفحة. تحقق من الاتصال أو افتحها خارجيًا.'); }}
-          onHttpError={event => {
-            if (event.nativeEvent.statusCode >= 400) setError(`تعذر عرض الصفحة داخل التطبيق (HTTP ${event.nativeEvent.statusCode}).`);
-          }}
-          onOpenWindow={event => popup(event.nativeEvent.targetUrl)}
-          {...(diagnoseFit ? {
-            injectedJavaScript: FIT_METRICS_SCRIPT,
-            onMessage: (event: WebViewMessageEvent) => reportFit(tab.id, event.nativeEvent.data),
-          } : {})}
-          onContentProcessDidTerminate={() => setError('أوقف iOS عملية الصفحة لتوفير الذاكرة. أعد تحميلها للمتابعة.')}
-        />
+        >
+          <WebView
+            ref={ref => register(tab.id, ref)}
+            testID={`webview-${tab.id}`}
+            style={useFittedFrame ? [
+              styles.webFitted,
+              {
+                width: MOBILE_LAYOUT_WIDTH,
+                height: Math.ceil(webViewport.height / fitScale),
+                transform: [{ scale: fitScale }],
+                transformOrigin: 'left top',
+              },
+            ] : styles.web}
+            source={source}
+            contentMode="mobile"
+            javaScriptEnabled
+            domStorageEnabled
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            cacheEnabled
+            incognito={false}
+            allowsBackForwardNavigationGestures
+            allowsInlineMediaPlayback
+            allowsLinkPreview
+            pullToRefreshEnabled
+            showsHorizontalScrollIndicator={!fitFullPage}
+            setSupportMultipleWindows
+            originWhitelist={['*']}
+            onShouldStartLoadWithRequest={request => {
+              if (request.url === 'about:blank' || !!webUrl(request.url)) return true;
+              if (/^(mailto|tel):/i.test(request.url)) void Linking.openURL(request.url).catch(() => {});
+              return false;
+            }}
+            onNavigationStateChange={nav => navigate(tab.id, nav)}
+            onLoadStart={() => { setError(''); setLoading(true); }}
+            onLoadEnd={() => setLoading(false)}
+            onError={() => { setLoading(false); setError('تعذر تحميل الصفحة. تحقق من الاتصال أو افتحها خارجيًا.'); }}
+            onHttpError={event => {
+              if (event.nativeEvent.statusCode >= 400) setError(`تعذر عرض الصفحة داخل التطبيق (HTTP ${event.nativeEvent.statusCode}).`);
+            }}
+            onOpenWindow={event => popup(event.nativeEvent.targetUrl)}
+            {...(diagnoseFit ? {
+              injectedJavaScript: FIT_METRICS_SCRIPT,
+              onMessage: (event: WebViewMessageEvent) => reportFit(tab.id, event.nativeEvent.data),
+            } : {})}
+            onContentProcessDidTerminate={() => setError('أوقف iOS عملية الصفحة لتوفير الذاكرة. أعد تحميلها للمتابعة.')}
+          />
+        </View>
       )}
 
       {loading && visible && <View pointerEvents="none" style={[styles.loadingTrack, split && { top: 31 }]}><View style={styles.loadingLine} /></View>}
@@ -301,7 +319,7 @@ export default function App() {
 
 function createFitSmokeState(): BrowserState {
   let state = reducer(initialState(), { type: 'open', url: HARAJ });
-  state = reducer(state, { type: 'open', url: 'https://www.noon.com/saudi-ar/', newTab: true });
+  state = reducer(state, { type: 'open', url: 'https://www.google.com/', newTab: true });
   state = reducer(state, { type: 'splitOrientation', orientation: 'side-by-side' });
   return reducer(state, { type: 'split' });
 }
@@ -353,12 +371,6 @@ function Browser() {
   }, []);
 
   useEffect(() => {
-    if (!ready || !fitSmokeEnabled) return;
-    const timer = setTimeout(() => dispatch({ type: 'open', url: 'https://www.google.com/' }), 60000);
-    return () => clearTimeout(timer);
-  }, [dispatch, ready]);
-
-  useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(() => { void persist(); }, 200);
     return () => clearTimeout(timer);
@@ -407,7 +419,7 @@ function Browser() {
       const host = new URL(metric.url).hostname.replace(/^www\./, '');
       setFitMetrics(previous => ({
         ...previous,
-        [id]: `${host}: viewport ${metric.innerWidth}/${metric.clientWidth}, content ${metric.scrollWidth}`,
+        [id]: `${host}: viewport ${metric.innerWidth}/${metric.clientWidth}, body ${Math.round(metric.bodyWidth)}, content ${metric.scrollWidth}`,
       }));
     } catch {
       setFitMetrics(previous => ({ ...previous, [id]: value.slice(0, 120) }));
@@ -550,7 +562,6 @@ function Browser() {
             ? (slot === 'bottom' ? layout.secondary : layout.primary)
             : fullBox;
           const fitFullPage = sideBySide && (slot === 'bottom' ? state.split.fitBottom : state.split.fitTop);
-          const pageZoom = fitPageZoom(box.width, fitFullPage);
           return (
             <TabPage
               key={tab.id}
@@ -561,7 +572,6 @@ function Browser() {
               expanded={expanded === tab.id}
               orientation={state.split.orientation}
               fitFullPage={fitFullPage}
-              pageZoom={pageZoom}
               slot={slot}
               box={box}
               register={register}
@@ -886,7 +896,9 @@ const styles = StyleSheet.create({
   fitBadge: { color: colors.greenDark, fontSize: 8, fontWeight: '900' },
   fitMetricsOverlay: { position: 'absolute', left: 6, right: 6, bottom: 5, zIndex: 20, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 7, backgroundColor: 'rgba(0,0,0,0.72)' },
   fitMetricsText: { color: '#fff', fontSize: 8, textAlign: 'left' },
+  webViewport: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: colors.card },
   web: { flex: 1, backgroundColor: colors.card },
+  webFitted: { position: 'absolute', top: 0, left: 0, backgroundColor: colors.card },
   blank: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 9 },
   blankIcon: { width: 60, height: 60, borderRadius: 22, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
   blankTitle: { color: colors.ink, fontSize: 19, fontWeight: '800' },
