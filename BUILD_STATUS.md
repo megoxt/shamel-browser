@@ -1,5 +1,19 @@
 # حالة التحقق
 
+## IPA شامل 0.2.3 — 31 أكتوبر 2026
+
+- بُني الإصدار من commit `c9ad7764154e07264cee5ec08b2e813202f1f05b` ويشمل ميزة Fit Full Mobile Page المدمجة في `main`.
+- نجح تشغيل GitHub Actions رقم 41196911997 بالكامل: TypeScript، و17/17 اختبار حالة، وتصدير iOS، وExpo prebuild، وبناء Xcode 26.2 لمنصة جهاز حقيقي، والتحقق والنشر.
+- نُشر `Shamel-v0.2.3.ipa` غير الموقّع في الإصدار `v0.2.3-unsigned-build.5`، بحجم 7,093,460 بايت.
+- تحقق فحص مستقل بعد تنزيل أصل الإصدار من تطابق SHA-256، ووجود `Payload/Shamel.app`، وغياب `_CodeSignature` و`embedded.mobileprovision`. سجّل فحص macOS داخل البناء: الإصدار 0.2.3، و`iphoneos`، ومعمارية ARM64، والحد الأدنى iOS 15.1.
+- SHA-256: `6f060488b9bb3b5dda4c84be3493d2e83b3c7bc540a033df4264aafcb0a60183`.
+
+تشغيل البناء: https://github.com/megoxt/shamel-browser/actions/runs/41196911997
+
+الإصدار: https://github.com/megoxt/shamel-browser/releases/tag/v0.2.3-unsigned-build.5
+
+IPA: https://github.com/megoxt/shamel-browser/releases/download/v0.2.3-unsigned-build.5/Shamel-v0.2.3.ipa
+
 ## Fit Full Mobile Page — 31 أكتوبر 2026
 
 - أضيف وضع مستقل لكل نافذة في التقسيم «جنبًا إلى جنب» يحافظ على عرض تخطيط جوال مستهدف قدره 390 نقطة، ثم يضبط `WKWebView.pageZoom` أصليًا وفق عرض النافذة الفعلي. يتغير المقياس مباشرة عند سحب الفاصل أو التكبير والاستعادة من دون تغيير مفتاح WebView أو مصدره، ولذلك لا يحدث تحميل متعمد للصفحة.
