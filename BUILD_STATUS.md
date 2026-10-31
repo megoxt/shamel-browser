@@ -1,5 +1,19 @@
 # حالة التحقق
 
+## IPA شامل 0.2.4 — 31 أكتوبر 2026
+
+- بُني الإصدار من commit `3e0ada1af2005b6eca864b7e90969d1bc679033d` ويشمل إصلاح امتلاء Fit 390 المدمج في `main`.
+- نجح تشغيل GitHub Actions رقم 41198810830 بالكامل: TypeScript، و17/17 اختبار حالة، وتصدير iOS، وExpo prebuild، وبناء Xcode 26.2 لمنصة جهاز حقيقي، والتحقق والنشر.
+- نُشر `Shamel-v0.2.4.ipa` غير الموقّع في الإصدار `v0.2.4-unsigned-build.6`، بحجم 7,093,812 بايت.
+- تحقق فحص مستقل بعد تنزيل أصل الإصدار من تطابق SHA-256، ووجود `Payload/Shamel.app`، وغياب `_CodeSignature` و`embedded.mobileprovision`. سجّل فحص macOS داخل البناء: الإصدار 0.2.4، و`iphoneos`، ومعمارية ARM64، والحد الأدنى iOS 15.1.
+- SHA-256: `00816ca6a14eac45dfcce001137e11485b7d08add5276575bfb7ca37b935f4ce`.
+
+تشغيل البناء: https://github.com/megoxt/shamel-browser/actions/runs/41198810830
+
+الإصدار: https://github.com/megoxt/shamel-browser/releases/tag/v0.2.4-unsigned-build.6
+
+IPA: https://github.com/megoxt/shamel-browser/releases/download/v0.2.4-unsigned-build.6/Shamel-v0.2.4.ipa
+
 ## إصلاح امتلاء Fit 390 — 31 أكتوبر 2026
 
 - سبب الفراغ الجانبي في 0.2.3 أن `WKWebView.pageZoom` كان يصغّر محتوى بعض المواقع داخل إطار WKWebView الذي بقي بعرض نصف الشاشة؛ وهو يعادل CSS zoom على محتوى الصفحة ولا ينشئ شاشة منطقية مستقلة بعرض 390 نقطة.
