@@ -5,6 +5,7 @@ export type Tab = { id: string; url: string; loadUrl: string; title: string };
 export type Favorite = { id: string; title: string; url: string };
 export type SplitOrientation = 'stacked' | 'side-by-side';
 export type SplitBox = { top: number; left: number; width: number; height: number };
+export const MOBILE_LAYOUT_WIDTH = 390;
 export type BrowserState = {
   version: 2;
   tabs: Tab[];
@@ -17,6 +18,8 @@ export type BrowserState = {
     bottomId: string;
     ratio: number;
     orientation: SplitOrientation;
+    fitTop: boolean;
+    fitBottom: boolean;
     expandedId: string | null;
   };
 };
@@ -42,7 +45,16 @@ export function initialState(): BrowserState {
     activeId: tab.id,
     home: true,
     favorites: QUICK_SITES.map(site => ({ ...site })),
-    split: { enabled: false, topId: tab.id, bottomId: '', ratio: 0.5, orientation: 'stacked', expandedId: null },
+    split: {
+      enabled: false,
+      topId: tab.id,
+      bottomId: '',
+      ratio: 0.5,
+      orientation: 'stacked',
+      fitTop: true,
+      fitBottom: true,
+      expandedId: null,
+    },
   };
 }
 
@@ -80,6 +92,11 @@ export function ratio(value: number): number {
 
 export function splitOrientation(value: unknown): SplitOrientation {
   return value === 'side-by-side' ? 'side-by-side' : 'stacked';
+}
+
+export function fitPageZoom(paneWidth: number, enabled: boolean, layoutWidth = MOBILE_LAYOUT_WIDTH): number {
+  if (!enabled || !Number.isFinite(paneWidth) || !Number.isFinite(layoutWidth) || layoutWidth <= 0) return 1;
+  return Math.max(0.2, Math.min(1, paneWidth / layoutWidth));
 }
 
 // In side-by-side mode the primary (topId) pane is intentionally on the right
@@ -125,6 +142,7 @@ export type Action =
   | { type: 'navigated'; id: string; url: string; title?: string }
   | { type: 'ratio'; value: number }
   | { type: 'splitOrientation'; orientation: SplitOrientation }
+  | { type: 'togglePaneFit'; pane: 'top' | 'bottom' }
   | { type: 'favorite'; title: string; url: string }
   | { type: 'updateFavorite'; id: string; title: string; url: string }
   | { type: 'moveFavorite'; id: string; direction: -1 | 1 }
@@ -207,6 +225,10 @@ export function reducer(state: BrowserState, action: Action): BrowserState {
       };
     case 'splitOrientation':
       return { ...state, split: { ...state.split, orientation: action.orientation } };
+    case 'togglePaneFit': {
+      const key = action.pane === 'top' ? 'fitTop' : 'fitBottom';
+      return { ...state, split: { ...state.split, [key]: !state.split[key] } };
+    }
     case 'close': {
       let tabs = state.tabs.filter(tab => tab.id !== action.id);
       if (!tabs.length) tabs = [blankTab()];
@@ -240,6 +262,8 @@ export function reducer(state: BrowserState, action: Action): BrowserState {
           bottomId,
           ratio: state.split.ratio,
           orientation: state.split.orientation,
+          fitTop: state.split.fitTop,
+          fitBottom: state.split.fitBottom,
           expandedId: null,
         },
       };
@@ -355,6 +379,8 @@ export function restore(raw: string | null): BrowserState {
         bottomId,
         ratio: ratio(data.split?.ratio),
         orientation: splitOrientation(data.split?.orientation),
+        fitTop: typeof data.split?.fitTop === 'boolean' ? data.split.fitTop : true,
+        fitBottom: typeof data.split?.fitBottom === 'boolean' ? data.split.fitBottom : true,
         expandedId: splitEnabled && [topId, bottomId].includes(data.split?.expandedId) ? data.split.expandedId : null,
       },
     };

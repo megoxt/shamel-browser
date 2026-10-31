@@ -2,6 +2,12 @@ name: iOS — Focused release launch smoke test
 
 on:
   workflow_dispatch:
+    inputs:
+      fit_full_mobile_page:
+        description: Open real sites in fitted side-by-side panes
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ jobs:
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_USE_PRECOMPILED_MODULES: '1'
+      EXPO_PUBLIC_SHAMEL_FIT_SMOKE: ${{ inputs.fit_full_mobile_page && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,11 +34,17 @@ jobs:
       - run: npm ci
       - run: npx expo prebuild --platform ios --non-interactive
       - name: Build Release, launch it, inspect its log and reject a blank screenshot
+        if: ${{ !inputs.fit_full_mobile_page }}
         run: bash ios_launch_smoke.sh
+      - name: Build Release and capture fitted Haraj, Noon and Google panes
+        if: ${{ inputs.fit_full_mobile_page }}
+        run: bash ios_fit_page_smoke.sh
       - name: Upload launch evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-release-launch-smoke
-          path: build/launch-smoke
+          path: |
+            build/launch-smoke
+            build/fit-page-smoke
           retention-days: 14
