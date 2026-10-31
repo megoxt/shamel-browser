@@ -1,0 +1,111 @@
+diff --git a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+index 7f4e6c4..02da3d4 100644
+--- a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
++++ b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+@@ -202,6 +202,7 @@ export interface NativeProps extends ViewProps {
+     'recommended' | 'mobile' | 'desktop',
+     'recommended'
+   >;
++  pageZoom?: Double;
+   dataDetectorTypes?: WithDefault<
+     ReadonlyArray<
+       | 'address'
+diff --git a/node_modules/react-native-webview/src/WebViewTypes.ts b/node_modules/react-native-webview/src/WebViewTypes.ts
+index eca8141..b1da92e 100644
+--- a/node_modules/react-native-webview/src/WebViewTypes.ts
++++ b/node_modules/react-native-webview/src/WebViewTypes.ts
+@@ -475,6 +475,13 @@ export interface IOSWebViewProps extends WebViewSharedProps {
+    */
+   contentMode?: ContentMode;
+ 
++  /**
++   * Scales the complete webpage relative to the WKWebView bounds. The default
++   * is `1`. This is backed by `WKWebView.pageZoom` and updates without a reload.
++   * @platform ios
++   */
++  pageZoom?: number;
++
+   /**
+    * Determines the types of data converted to clickable URLs in the web view's content.
+    * By default only phone numbers are detected.
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.h b/node_modules/react-native-webview/apple/RNCWebViewImpl.h
+index 1f6bbfd..6b0231a 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.h
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.h
+@@ -124,6 +124,7 @@ shouldStartLoadForRequest:(NSMutableDictionary<NSString *, id> *)request
+ #endif
+ 
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++@property (nonatomic, assign) CGFloat pageZoom;
+ @property (nonatomic, assign) BOOL limitsNavigationsToAppBoundDomains;
+ #endif
+ 
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+index 7f5c24d..a93823c 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+@@ -195,6 +195,9 @@ RCTAutoInsetsProtocol>
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140500 /* __IPHONE_13_0 */
+     _textInteractionEnabled = YES;
+ #endif
++#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++    _pageZoom = 1.0;
++#endif
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 150000 /* iOS 15 */
+     _mediaCapturePermissionGrantType = RNCWebViewPermissionGrantType_Prompt;
+ #endif
+@@ -550,6 +553,12 @@ RCTAutoInsetsProtocol>
+     [_webView addObserver:self forKeyPath:@"estimatedProgress" options:NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew context:nil];
+     _webView.allowsBackForwardNavigationGestures = _allowsBackForwardNavigationGestures;
+ 
++#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++    if (@available(iOS 14.0, *)) {
++      _webView.pageZoom = _pageZoom;
++    }
++#endif
++
+     _webView.customUserAgent = _userAgent;
+ 
+ #if !TARGET_OS_OSX
+@@ -597,6 +606,17 @@ RCTAutoInsetsProtocol>
+   _webView.allowsBackForwardNavigationGestures = _allowsBackForwardNavigationGestures;
+ }
+ 
++#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++- (void)setPageZoom:(CGFloat)pageZoom {
++  _pageZoom = pageZoom > 0 ? pageZoom : 1.0;
++  if (@available(iOS 14.0, *)) {
++    if (_webView != nil) {
++      _webView.pageZoom = _pageZoom;
++    }
++  }
++}
++#endif
++
+ #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 130300 || \
+     __IPHONE_OS_VERSION_MAX_ALLOWED >= 160400 || \
+     __TV_OS_VERSION_MAX_ALLOWED >= 160400
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewManager.mm b/node_modules/react-native-webview/apple/RNCWebViewManager.mm
+index f8f375f..0be1a83 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewManager.mm
++++ b/node_modules/react-native-webview/apple/RNCWebViewManager.mm
+@@ -92,6 +92,7 @@ RCT_EXPORT_VIEW_PROPERTY(contentMode, WKContentMode)
+ #endif
+ 
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++RCT_EXPORT_VIEW_PROPERTY(pageZoom, CGFloat)
+ RCT_EXPORT_VIEW_PROPERTY(limitsNavigationsToAppBoundDomains, BOOL)
+ #endif
+ 
+diff --git a/node_modules/react-native-webview/apple/RNCWebView.mm b/node_modules/react-native-webview/apple/RNCWebView.mm
+index 95c0fcc..280d273 100644
+--- a/node_modules/react-native-webview/apple/RNCWebView.mm
++++ b/node_modules/react-native-webview/apple/RNCWebView.mm
+@@ -317,6 +317,7 @@ auto stringToOnLoadingFinishNavigationTypeEnum(std::string value) {
+     REMAP_WEBVIEW_PROP(automaticallyAdjustContentInsets)
+ #endif
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000 /* iOS 14 */
++    REMAP_WEBVIEW_PROP(pageZoom)
+     REMAP_WEBVIEW_PROP(limitsNavigationsToAppBoundDomains)
+ #endif
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 140500 /* iOS 14.5 */

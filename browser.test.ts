@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize, splitBoxes } from './browser';
+import { fitPageZoom, HARAJ, initialState, persistableUrl, QUICK_SITES, reducer, resolveAddress, restore, serialize, splitBoxes } from './browser';
 
 test('addresses accept websites and Arabic search but reject executable URLs and embedded credentials', () => {
   assert.equal(resolveAddress('haraj.com.sa'), HARAJ);
@@ -80,6 +80,26 @@ test('older version 2 sessions default to stacked split while restoring side-by-
   assert.equal(restore(JSON.stringify(legacy)).split.orientation, 'stacked');
   legacy.split.orientation = 'side-by-side';
   assert.equal(restore(JSON.stringify(legacy)).split.orientation, 'side-by-side');
+});
+
+test('full mobile page fit derives a live scale from a 390 point layout without enlarging full width', () => {
+  assert.equal(fitPageZoom(195, true), 0.5);
+  assert.equal(fitPageZoom(234, true), 0.6);
+  assert.equal(fitPageZoom(273, true), 0.7);
+  assert.equal(fitPageZoom(390, true), 1);
+  assert.equal(fitPageZoom(430, true), 1);
+  assert.equal(fitPageZoom(100, false), 1);
+  assert.equal(fitPageZoom(1, true), 0.2);
+});
+
+test('fit mode is independent for each pane and survives serialization', () => {
+  let state = reducer(initialState(), { type: 'split' });
+  assert.equal(state.split.fitTop, true);
+  assert.equal(state.split.fitBottom, true);
+  state = reducer(state, { type: 'togglePaneFit', pane: 'bottom' });
+  assert.equal(state.split.fitTop, true);
+  assert.equal(state.split.fitBottom, false);
+  assert.deepEqual(restore(serialize(state)), state);
 });
 test('closing a pane repairs split selection; closing the final tab creates a blank tab without clearing site storage', () => {
   let state = reducer(initialState(), { type: 'split' });

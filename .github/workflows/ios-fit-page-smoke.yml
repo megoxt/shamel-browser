@@ -1,0 +1,40 @@
+name: iOS — Fit Full Mobile Page real-site smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-fit-page-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fit-page-smoke:
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_USE_PRECOMPILED_MODULES: '1'
+      EXPO_PUBLIC_SHAMEL_FIT_SMOKE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo xcode-select -s /Applications/Xcode_26.2.app
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx expo prebuild --platform ios --non-interactive
+      - name: Build Release and capture fitted Haraj, Noon and Google panes
+        run: bash ios_fit_page_smoke.sh
+      - name: Upload real-site fit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-fit-full-mobile-page
+          path: build/fit-page-smoke
+          retention-days: 14

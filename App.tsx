@@ -20,11 +20,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
-import type { WebViewNavigation } from 'react-native-webview';
+import type { WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import {
   Action,
   BrowserState,
   Favorite,
+  fitPageZoom,
   HARAJ,
   initialState,
   reducer,
@@ -40,6 +41,16 @@ import { loadState, saveState } from './storage';
 type Navigation = { back: boolean; forward: boolean; loading: boolean };
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type PaneSlot = 'top' | 'bottom';
+const fitSmokeEnabled = process.env.EXPO_PUBLIC_SHAMEL_FIT_SMOKE === '1';
+const FIT_METRICS_SCRIPT = `setTimeout(function () {
+  window.ReactNativeWebView.postMessage('FIT_METRICS ' + JSON.stringify({
+    url: location.href,
+    innerWidth: window.innerWidth,
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    devicePixelRatio: window.devicePixelRatio
+  }));
+}, 1200); true;`;
 
 const darkMode = Appearance.getColorScheme() === 'dark';
 const colors = darkMode ? {
@@ -146,15 +157,19 @@ function TabPage({
   split,
   expanded,
   orientation,
+  fitFullPage,
+  pageZoom,
   slot,
   box,
   register,
   navigate,
   focus,
   expand,
+  toggleFit,
   choose,
   swap,
   popup,
+  diagnoseFit,
 }: {
   tab: Tab;
   visible: boolean;
@@ -162,15 +177,19 @@ function TabPage({
   split: boolean;
   expanded: boolean;
   orientation: SplitOrientation;
+  fitFullPage: boolean;
+  pageZoom: number;
   slot: PaneSlot | null;
   box: SplitBox;
   register: (id: string, ref: WebView | null) => void;
   navigate: (id: string, nav: WebViewNavigation) => void;
   focus: (id: string) => void;
   expand: (id: string) => void;
+  toggleFit: (slot: PaneSlot) => void;
   choose: (slot: PaneSlot) => void;
   swap: () => void;
   popup: (url: string) => void;
+  diagnoseFit: boolean;
 }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -200,11 +219,13 @@ function TabPage({
         <View style={[styles.paneHeader, sideBySide && styles.paneHeaderCompact, selected && styles.paneHeaderActive]}>
           <View style={styles.paneHeaderActions}>
             {slot === 'top' && !expanded && <IconButton compact={sideBySide} icon={sideBySide ? 'swap-horizontal' : 'swap-vertical'} label="تبديل موقعي النافذتين" onPress={swap} size={16} />}
+            {sideBySide && <IconButton compact icon="resize-outline" label={`${fitFullPage ? 'إيقاف' : 'تشغيل'} Fit Full Mobile Page للنافذة ${slotName}`} active={fitFullPage} onPress={() => toggleFit(slot)} size={16} />}
             <IconButton compact={sideBySide} icon="albums-outline" label={`اختيار تبويب للنافذة ${slotName}`} onPress={() => choose(slot)} size={16} />
             <IconButton compact={sideBySide} icon={expanded ? 'contract-outline' : 'expand-outline'} label={expanded ? 'استعادة التقسيم' : 'تكبير النافذة'} onPress={() => expand(tab.id)} size={16} />
           </View>
           <View style={styles.paneTitleWrap}>
             {selected && <View style={styles.activeDot} />}
+            {sideBySide && fitFullPage && <Text style={styles.fitBadge}>Fit 390</Text>}
             <Text numberOfLines={1} style={styles.paneTitle}>{tab.title}</Text>
           </View>
         </View>
@@ -223,7 +244,7 @@ function TabPage({
           style={styles.web}
           source={source}
           contentMode="mobile"
-          scalesPageToFit
+          pageZoom={pageZoom}
           javaScriptEnabled
           domStorageEnabled
           sharedCookiesEnabled
@@ -234,6 +255,7 @@ function TabPage({
           allowsInlineMediaPlayback
           allowsLinkPreview
           pullToRefreshEnabled
+          showsHorizontalScrollIndicator={!fitFullPage}
           setSupportMultipleWindows
           originWhitelist={['*']}
           onShouldStartLoadWithRequest={request => {
@@ -249,6 +271,10 @@ function TabPage({
             if (event.nativeEvent.statusCode >= 400) setError(`تعذر عرض الصفحة داخل التطبيق (HTTP ${event.nativeEvent.statusCode}).`);
           }}
           onOpenWindow={event => popup(event.nativeEvent.targetUrl)}
+          {...(diagnoseFit ? {
+            injectedJavaScript: FIT_METRICS_SCRIPT,
+            onMessage: (event: WebViewMessageEvent) => console.log(event.nativeEvent.data),
+          } : {})}
           onContentProcessDidTerminate={() => setError('أوقف iOS عملية الصفحة لتوفير الذاكرة. أعد تحميلها للمتابعة.')}
         />
       )}
@@ -269,6 +295,13 @@ function TabPage({
 
 export default function App() {
   return <SafeAreaProvider><Browser /></SafeAreaProvider>;
+}
+
+function createFitSmokeState(): BrowserState {
+  let state = reducer(initialState(), { type: 'open', url: HARAJ });
+  state = reducer(state, { type: 'open', url: 'https://www.noon.com/saudi-ar/', newTab: true });
+  state = reducer(state, { type: 'splitOrientation', orientation: 'side-by-side' });
+  return reducer(state, { type: 'split' });
 }
 
 function Browser() {
@@ -306,14 +339,21 @@ function Browser() {
     loadState()
       .then(value => {
         if (alive) {
-          stateRef.current = value;
-          setState(value);
+          const restored = fitSmokeEnabled ? createFitSmokeState() : value;
+          stateRef.current = restored;
+          setState(restored);
         }
       })
       .catch(() => { if (alive) setStorageError(true); })
       .finally(() => { if (alive) setReady(true); });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    if (!ready || !fitSmokeEnabled) return;
+    const timer = setTimeout(() => dispatch({ type: 'open', url: 'https://www.google.com/' }), 22000);
+    return () => clearTimeout(timer);
+  }, [dispatch, ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -493,6 +533,8 @@ function Browser() {
           const box = split && !expanded
             ? (slot === 'bottom' ? layout.secondary : layout.primary)
             : fullBox;
+          const fitFullPage = sideBySide && (slot === 'bottom' ? state.split.fitBottom : state.split.fitTop);
+          const pageZoom = fitPageZoom(box.width, fitFullPage);
           return (
             <TabPage
               key={tab.id}
@@ -502,15 +544,19 @@ function Browser() {
               split={split}
               expanded={expanded === tab.id}
               orientation={state.split.orientation}
+              fitFullPage={fitFullPage}
+              pageZoom={pageZoom}
               slot={slot}
               box={box}
               register={register}
               navigate={navigate}
               focus={focus}
               expand={expand}
+              toggleFit={pane => dispatch({ type: 'togglePaneFit', pane })}
               choose={setPickerPane}
               swap={() => dispatch({ type: 'swapPanes' })}
               popup={popup}
+              diagnoseFit={fitSmokeEnabled}
             />
           );
         })}
@@ -814,6 +860,7 @@ const styles = StyleSheet.create({
   paneHeaderActions: { flexDirection: 'row', alignItems: 'center' },
   paneTitleWrap: { flex: 1, minWidth: 0, paddingHorizontal: 7, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
   paneTitle: { flex: 1, textAlign: 'right', color: colors.muted, fontSize: 10, fontWeight: '600' },
+  fitBadge: { color: colors.greenDark, fontSize: 8, fontWeight: '900' },
   web: { flex: 1, backgroundColor: colors.card },
   blank: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 9 },
   blankIcon: { width: 60, height: 60, borderRadius: 22, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
