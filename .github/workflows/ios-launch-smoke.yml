@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      price_search:
+        description: Search live Haraj JSON-LD in the Prices screen
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_USE_PRECOMPILED_MODULES: '1'
       EXPO_PUBLIC_SHAMEL_FIT_SMOKE: ${{ inputs.fit_full_mobile_page && '1' || '0' }}
+      EXPO_PUBLIC_SHAMEL_PRICE_SMOKE: ${{ inputs.price_search && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,11 +40,14 @@ jobs:
       - run: npm ci
       - run: npx expo prebuild --platform ios --non-interactive
       - name: Build Release, launch it, inspect its log and reject a blank screenshot
-        if: ${{ !inputs.fit_full_mobile_page }}
+        if: ${{ !inputs.fit_full_mobile_page && !inputs.price_search }}
         run: bash ios_launch_smoke.sh
       - name: Build Release and capture fitted Haraj and Google at 50/50
-        if: ${{ inputs.fit_full_mobile_page }}
+        if: ${{ inputs.fit_full_mobile_page && !inputs.price_search }}
         run: bash ios_fit_page_smoke.sh
+      - name: Build Release and search live Haraj prices
+        if: ${{ inputs.price_search }}
+        run: bash ios_price_smoke.sh
       - name: Upload launch evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,4 +56,5 @@ jobs:
           path: |
             build/launch-smoke
             build/fit-page-smoke
+            build/price-search-smoke
           retention-days: 14
