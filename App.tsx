@@ -429,6 +429,14 @@ function Browser() {
   }, [state, ready, persist]);
 
   useEffect(() => {
+    if (!ready || !fitSmokeEnabled) return;
+    const scrollDown = setTimeout(() => webviews.current.get(stateRef.current.activeId)?.injectJavaScript('window.scrollTo(0, 700); true;'), 28000);
+    const scrollUp = setTimeout(() => webviews.current.get(stateRef.current.activeId)?.injectJavaScript('window.scrollTo(0, 0); true;'), 39000);
+    const fullscreen = setTimeout(() => setImmersive(true), 50000);
+    return () => { clearTimeout(scrollDown); clearTimeout(scrollUp); clearTimeout(fullscreen); };
+  }, [ready]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', value => {
       if (ready && value !== 'active') void persist();
     });
