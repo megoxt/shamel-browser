@@ -47,7 +47,11 @@ let nonWhiteRatio = Double(nonWhite) / Double(samples)
 let inkRatio = Double(visibleInk) / Double(samples)
 print(String(format: "launch screenshot: non-white %.2f%%, visible ink %.2f%%", nonWhiteRatio * 100, inkRatio * 100))
 
-if nonWhiteRatio < 0.25 || inkRatio < 0.002 {
+// A deliberately minimal or auto-hidden browser chrome can leave most of the
+// page white even while both WebViews are fully rendered. Reject genuinely
+// blank captures by requiring substantial rendered ink as well as a small
+// non-white floor, instead of treating the old 25% chrome-heavy ratio as UI.
+if nonWhiteRatio < 0.10 || inkRatio < 0.01 {
   fputs("launch screenshot is blank or contains no rendered application UI\n", stderr)
   exit(1)
 }
