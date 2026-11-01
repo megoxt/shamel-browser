@@ -430,10 +430,13 @@ function Browser() {
 
   useEffect(() => {
     if (!ready || !fitSmokeEnabled) return;
+    // Two offsets reproduce the direction samples emitted by a real finger
+    // scroll; one isolated jump only establishes the initial scroll position.
+    const scrollDownStart = setTimeout(() => webviews.current.get(stateRef.current.activeId)?.injectJavaScript('window.scrollTo(0, 280); true;'), 26000);
     const scrollDown = setTimeout(() => webviews.current.get(stateRef.current.activeId)?.injectJavaScript('window.scrollTo(0, 700); true;'), 28000);
     const scrollUp = setTimeout(() => webviews.current.get(stateRef.current.activeId)?.injectJavaScript('window.scrollTo(0, 0); true;'), 39000);
     const fullscreen = setTimeout(() => setImmersive(true), 50000);
-    return () => { clearTimeout(scrollDown); clearTimeout(scrollUp); clearTimeout(fullscreen); };
+    return () => { clearTimeout(scrollDownStart); clearTimeout(scrollDown); clearTimeout(scrollUp); clearTimeout(fullscreen); };
   }, [ready]);
 
   useEffect(() => {
