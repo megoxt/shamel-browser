@@ -38,11 +38,25 @@ import {
   webUrl,
 } from './browser';
 import { loadState, saveState } from './storage';
+import PricesScreen from './PricesScreen';
+import { loadComparisons, recordPriceFailure, saveComparisons } from './comparisonStorage';
+import { upsertComparison } from './comparison';
+import {
+  buildProductExtractionScript,
+  parseExtractionMessage,
+  PriceNormalizer,
+  ruleForUrl,
+  type ExtractedProductCandidate,
+  type ProductCondition,
+  type ProductOffer,
+} from './prices';
 
 type Navigation = { back: boolean; forward: boolean; loading: boolean };
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type PaneSlot = 'top' | 'bottom';
+type ProductReview = { candidate: ExtractedProductCandidate; name: string; model: string; price: string; condition: ProductCondition };
 const fitSmokeEnabled = process.env.EXPO_PUBLIC_SHAMEL_FIT_SMOKE === '1';
+const priceSmokeEnabled = process.env.EXPO_PUBLIC_SHAMEL_PRICE_SMOKE === '1';
 const FIT_METRICS_SCRIPT = `setTimeout(function () {
   window.ReactNativeWebView.postMessage('FIT_METRICS ' + JSON.stringify({
     url: location.href,
@@ -160,6 +174,7 @@ function TabPage({
   expanded,
   orientation,
   fitFullPage,
+  toolsVisible,
   slot,
   box,
   register,
@@ -167,11 +182,13 @@ function TabPage({
   focus,
   expand,
   toggleFit,
+  toggleTools,
   choose,
   swap,
   popup,
   diagnoseFit,
-  reportFit,
+  onWebMessage,
+  onWebScroll,
 }: {
   tab: Tab;
   visible: boolean;
@@ -180,6 +197,7 @@ function TabPage({
   expanded: boolean;
   orientation: SplitOrientation;
   fitFullPage: boolean;
+  toolsVisible: boolean;
   slot: PaneSlot | null;
   box: SplitBox;
   register: (id: string, ref: WebView | null) => void;
@@ -187,11 +205,13 @@ function TabPage({
   focus: (id: string) => void;
   expand: (id: string) => void;
   toggleFit: (slot: PaneSlot) => void;
+  toggleTools: () => void;
   choose: (slot: PaneSlot) => void;
   swap: () => void;
   popup: (url: string) => void;
   diagnoseFit: boolean;
-  reportFit: (id: string, value: string) => void;
+  onWebMessage: (id: string, value: string) => void;
+  onWebScroll: (id: string, y: number) => void;
 }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -220,20 +240,27 @@ function TabPage({
         selected && split && styles.focusedPane,
       ]}
     >
-      {split && slot && (
+      {split && slot && toolsVisible && (
         <View style={[styles.paneHeader, sideBySide && styles.paneHeaderCompact, selected && styles.paneHeaderActive]}>
           <View style={styles.paneHeaderActions}>
             {slot === 'top' && !expanded && <IconButton compact={sideBySide} icon={sideBySide ? 'swap-horizontal' : 'swap-vertical'} label="تبديل موقعي النافذتين" onPress={swap} size={16} />}
             {sideBySide && <IconButton compact icon="resize-outline" label={`${fitFullPage ? 'إيقاف' : 'تشغيل'} Fit Full Mobile Page للنافذة ${slotName}`} active={fitFullPage} onPress={() => toggleFit(slot)} size={16} />}
             <IconButton compact={sideBySide} icon="albums-outline" label={`اختيار تبويب للنافذة ${slotName}`} onPress={() => choose(slot)} size={16} />
             <IconButton compact={sideBySide} icon={expanded ? 'contract-outline' : 'expand-outline'} label={expanded ? 'استعادة التقسيم' : 'تكبير النافذة'} onPress={() => expand(tab.id)} size={16} />
+            <IconButton compact icon="chevron-up" label="إخفاء أدوات النافذتين" onPress={toggleTools} size={15} />
           </View>
           <View style={styles.paneTitleWrap}>
             {selected && <View style={styles.activeDot} />}
             {sideBySide && fitFullPage && <Text style={styles.fitBadge}>Fit 390</Text>}
-            <Text numberOfLines={1} style={styles.paneTitle}>{tab.title}</Text>
+            {!sideBySide && <Text numberOfLines={1} style={styles.paneTitle}>{tab.title}</Text>}
           </View>
         </View>
+      )}
+
+      {split && slot && !toolsVisible && (
+        <Pressable accessibilityRole="button" accessibilityLabel="إظهار أدوات النافذتين" onPress={toggleTools} style={[styles.paneToolsReveal, slot === 'top' ? styles.paneToolsRevealRight : styles.paneToolsRevealLeft]}>
+          <Ionicons name="ellipsis-horizontal" size={16} color={colors.green} />
+        </Pressable>
       )}
 
       {!tab.loadUrl ? (
@@ -290,16 +317,16 @@ function TabPage({
               if (event.nativeEvent.statusCode >= 400) setError(`تعذر عرض الصفحة داخل التطبيق (HTTP ${event.nativeEvent.statusCode}).`);
             }}
             onOpenWindow={event => popup(event.nativeEvent.targetUrl)}
-            {...(diagnoseFit ? {
-              injectedJavaScript: FIT_METRICS_SCRIPT,
-              onMessage: (event: WebViewMessageEvent) => reportFit(tab.id, event.nativeEvent.data),
-            } : {})}
+            {...(diagnoseFit ? { injectedJavaScript: FIT_METRICS_SCRIPT } : {})}
+            onMessage={(event: WebViewMessageEvent) => onWebMessage(tab.id, event.nativeEvent.data)}
+            onScroll={event => onWebScroll(tab.id, event.nativeEvent.contentOffset.y)}
+            scrollEventThrottle={64}
             onContentProcessDidTerminate={() => setError('أوقف iOS عملية الصفحة لتوفير الذاكرة. أعد تحميلها للمتابعة.')}
           />
         </View>
       )}
 
-      {loading && visible && <View pointerEvents="none" style={[styles.loadingTrack, split && { top: 31 }]}><View style={styles.loadingLine} /></View>}
+      {loading && visible && <View pointerEvents="none" style={[styles.loadingTrack, split && toolsVisible && { top: 25 }]}><View style={styles.loadingLine} /></View>}
       {!!error && visible && (
         <View style={styles.errorCard}>
           <View style={styles.errorCopy}>
@@ -342,6 +369,15 @@ function Browser() {
   const [pickerPane, setPickerPane] = useState<PaneSlot | null>(null);
   const [favoriteEditor, setFavoriteEditor] = useState<{ id?: string; title: string; url: string } | null>(null);
   const [fitMetrics, setFitMetrics] = useState<Record<string, string>>({});
+  const [priceScreen, setPriceScreen] = useState(priceSmokeEnabled);
+  const [comparisons, setComparisons] = useState<ProductOffer[]>([]);
+  const [comparisonError, setComparisonError] = useState(false);
+  const [productReview, setProductReview] = useState<ProductReview | null>(null);
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const [paneToolsVisible, setPaneToolsVisible] = useState(true);
+  const lastScrollY = useRef<Record<string, number>>({});
+  const pendingExtraction = useRef<{ requestId: string; tabId: string; url: string } | null>(null);
 
   const dispatch = useCallback((action: Action) => {
     setState(previous => {
@@ -371,6 +407,22 @@ function Browser() {
   }, []);
 
   useEffect(() => {
+    let alive = true;
+    loadComparisons()
+      .then(items => { if (alive) setComparisons(items); })
+      .catch(() => { if (alive) setComparisonError(true); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      saveComparisons(comparisons).then(() => setComparisonError(false)).catch(() => setComparisonError(true));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [comparisons, ready]);
+
+  useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(() => { void persist(); }, 200);
     return () => clearTimeout(timer);
@@ -396,6 +448,8 @@ function Browser() {
     }
     editing.current = false;
     Keyboard.dismiss();
+    setPriceScreen(false);
+    setChromeHidden(false);
     setAddress(url);
     dispatch({ type: 'open', url, newTab });
   }, [dispatch]);
@@ -412,7 +466,7 @@ function Browser() {
   const focus = useCallback((id: string) => dispatch({ type: 'select', id }), [dispatch]);
   const expand = useCallback((id: string) => dispatch({ type: 'expand', id }), [dispatch]);
   const popup = useCallback((url: string) => { if (webUrl(url)) dispatch({ type: 'open', url, newTab: true }); }, [dispatch]);
-  const reportFit = useCallback((id: string, value: string) => {
+  const onWebMessage = useCallback((id: string, value: string) => {
     if (!fitSmokeEnabled || !value.startsWith('FIT_METRICS ')) return;
     try {
       const metric = JSON.parse(value.slice('FIT_METRICS '.length));
@@ -426,8 +480,67 @@ function Browser() {
     }
   }, []);
 
+  const requestProductExtraction = useCallback(() => {
+    const current = stateRef.current.tabs.find(tab => tab.id === stateRef.current.activeId);
+    if (!current?.url) { Alert.alert('لا توجد صفحة', 'افتح صفحة منتج أولًا.'); return; }
+    const rule = ruleForUrl(current.url);
+    if (!rule) { Alert.alert('المصدر غير مدعوم', 'لا توجد قاعدة استخراج موثوقة لهذا النطاق حاليًا.'); return; }
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pendingExtraction.current = { requestId, tabId: current.id, url: current.url };
+    const webview = webviews.current.get(current.id);
+    if (!webview) {
+      pendingExtraction.current = null;
+      void recordPriceFailure(new URL(current.url).hostname, 'no-webview');
+      Alert.alert('الصفحة غير جاهزة', 'انتظر اكتمال فتح الصفحة ثم أعد المحاولة.');
+      return;
+    }
+    webview.injectJavaScript(buildProductExtractionScript(requestId, rule));
+  }, []);
+
+  const handleWebMessage = useCallback((id: string, value: string) => {
+    if (value.startsWith('FIT_METRICS ')) { onWebMessage(id, value); return; }
+    const pending = pendingExtraction.current;
+    if (!pending || pending.tabId !== id || stateRef.current.activeId !== id) return;
+    const candidate = parseExtractionMessage(value, pending.requestId, pending.url);
+    if (!candidate) {
+      if (value.includes('SHAMEL_PRODUCT_EXTRACT_V1')) {
+        try { void recordPriceFailure(new URL(pending.url).hostname, 'invalid-message'); } catch { /* ignored */ }
+      }
+      return;
+    }
+    pendingExtraction.current = null;
+    setProductReview({ candidate, name: candidate.name, model: candidate.model || '', price: candidate.prices[0]?.toString() || '', condition: candidate.condition });
+  }, [onWebMessage]);
+
+  const saveReviewedProduct = useCallback(() => {
+    if (!productReview) return;
+    const price = PriceNormalizer.price(productReview.price);
+    const name = productReview.name.trim();
+    if (!name || !price) { Alert.alert('بيانات ناقصة', 'راجع اسم المنتج وأدخل سعرًا صحيحًا قبل الحفظ.'); return; }
+    const candidate = productReview.candidate;
+    const offer: ProductOffer = {
+      id: `page:${candidate.url}`,
+      name: name.slice(0, 240), model: productReview.model.trim().slice(0, 120) || undefined,
+      capacity: PriceNormalizer.capacity(`${name} ${productReview.model}`), color: PriceNormalizer.color(`${name} ${productReview.model}`),
+      store: candidate.store, storeName: candidate.storeName, seller: candidate.seller, price, currency: 'SAR', shippingCost: candidate.shippingCost,
+      checkedAt: new Date().toISOString(), image: candidate.image, url: candidate.url, condition: productReview.condition,
+      source: candidate.source, confidence: candidate.confidence,
+    };
+    setComparisons(items => upsertComparison(items, offer));
+    setProductReview(null);
+    Alert.alert('تمت الإضافة', 'حُفظ المنتج محليًا في قائمة المقارنة.');
+  }, [productReview]);
+
+  const handleWebScroll = useCallback((id: string, y: number) => {
+    const previous = lastScrollY.current[id] ?? y;
+    lastScrollY.current[id] = y;
+    if (immersive || stateRef.current.home || id !== stateRef.current.activeId) return;
+    if (y > 48 && y - previous > 12) setChromeHidden(true);
+    else if (previous - y > 10 || y < 8) setChromeHidden(false);
+  }, [immersive]);
+
   const dragBase = useRef(0.5);
-  const dividerSize = 18;
+  const dividerSize = 12;
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
@@ -498,6 +611,19 @@ function Browser() {
     ]);
   }, [dispatch]);
 
+  const goHome = useCallback(() => {
+    setImmersive(false);
+    setChromeHidden(false);
+    setPriceScreen(false);
+    dispatch({ type: 'home' });
+  }, [dispatch]);
+
+  const openPrices = useCallback(() => {
+    setImmersive(false);
+    setChromeHidden(false);
+    setPriceScreen(true);
+  }, []);
+
   if (!ready) {
     return (
       <SafeAreaView style={styles.splash}>
@@ -511,11 +637,11 @@ function Browser() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-      <StatusBar style={darkMode ? 'light' : 'dark'} />
+      <StatusBar style={darkMode ? 'light' : 'dark'} hidden={immersive} />
 
-      {!state.home && (
+      {!state.home && !immersive && !chromeHidden && (
         <View style={styles.browserTopBar}>
-          <IconButton icon="home-outline" label="الرئيسية" onPress={() => dispatch({ type: 'home' })} />
+          <IconButton icon="home-outline" label="الرئيسية" onPress={goHome} size={19} />
           <View style={styles.addressBox}>
             <Ionicons name={active.url.startsWith('https://') ? 'lock-closed' : 'globe-outline'} size={13} color={colors.muted} />
             <TextInput
@@ -540,12 +666,14 @@ function Browser() {
             {split && <View style={styles.paneChip}><View style={styles.activeDot} /><Text style={styles.paneChipText}>{activePaneLabel}</Text></View>}
             {navigation?.loading && <ActivityIndicator size="small" color={colors.green} />}
           </View>
-          <IconButton icon="arrow-forward" label="فتح الرابط" onPress={() => open(address || HARAJ)} testID="open-address" active />
-          <IconButton icon="star-outline" label="حفظ الموقع" disabled={!active.url} onPress={() => dispatch({ type: 'favorite', title: active.title, url: active.url })} />
+          <IconButton icon="arrow-forward" label="فتح الرابط" onPress={() => open(address || HARAJ)} testID="open-address" active size={19} />
+          <IconButton icon="pricetag-outline" label="أضف الصفحة النشطة للمقارنة" disabled={!active.url} onPress={requestProductExtraction} size={18} />
+          <IconButton icon="star-outline" label="حفظ الموقع" disabled={!active.url} onPress={() => dispatch({ type: 'favorite', title: active.title, url: active.url })} size={18} />
         </View>
       )}
 
       {storageError && <Text accessibilityRole="alert" style={styles.storageError}>تعذر حفظ الجلسة محليًا. تحقق من مساحة الجهاز.</Text>}
+      {comparisonError && <Text accessibilityRole="alert" style={styles.storageError}>تعذر حفظ قائمة المقارنة محليًا.</Text>}
 
       <View
         style={styles.scene}
@@ -557,7 +685,7 @@ function Browser() {
       >
         {residentTabs.map(tab => {
           const slot: PaneSlot | null = split ? (tab.id === state.split.topId ? 'top' : 'bottom') : null;
-          const visible = !state.home && (split ? (expanded ? tab.id === expanded : true) : tab.id === state.activeId);
+          const visible = !state.home && !priceScreen && (split ? (expanded ? tab.id === expanded : true) : tab.id === state.activeId);
           const box = split && !expanded
             ? (slot === 'bottom' ? layout.secondary : layout.primary)
             : fullBox;
@@ -572,6 +700,7 @@ function Browser() {
               expanded={expanded === tab.id}
               orientation={state.split.orientation}
               fitFullPage={fitFullPage}
+              toolsVisible={paneToolsVisible && !immersive}
               slot={slot}
               box={box}
               register={register}
@@ -579,11 +708,13 @@ function Browser() {
               focus={focus}
               expand={expand}
               toggleFit={pane => dispatch({ type: 'togglePaneFit', pane })}
+              toggleTools={() => setPaneToolsVisible(value => !value)}
               choose={setPickerPane}
               swap={() => dispatch({ type: 'swapPanes' })}
               popup={popup}
               diagnoseFit={fitSmokeEnabled}
-              reportFit={reportFit}
+              onWebMessage={handleWebMessage}
+              onWebScroll={handleWebScroll}
             />
           );
         })}
@@ -612,7 +743,7 @@ function Browser() {
           </View>
         )}
 
-        {state.home && (
+        {state.home && !priceScreen && (
           <ScrollView style={styles.home} contentContainerStyle={styles.homeContent} testID="home" keyboardShouldPersistTaps="handled">
             <View style={styles.homeHeader}>
               <Pressable accessibilityRole="button" accessibilityLabel="عرض التبويبات" onPress={() => setTabsVisible(true)} style={styles.tabsPill}>
@@ -652,6 +783,12 @@ function Browser() {
               />
               <Ionicons name="search" size={20} color={colors.muted} />
             </View>
+
+            <Pressable accessibilityRole="button" accessibilityLabel="فتح قسم الأسعار" onPress={openPrices} style={styles.pricesEntry}>
+              <View style={styles.pricesEntryIcon}><Ionicons name="pricetags-outline" size={21} color={colors.green} /></View>
+              <View style={styles.pricesEntryCopy}><Text style={styles.pricesEntryTitle}>الأسعار</Text><Text style={styles.pricesEntryText}>ابحث في المصادر المتاحة واحفظ العروض للمقارنة</Text></View>
+              <Ionicons name="chevron-back" size={18} color={colors.green} />
+            </Pressable>
 
             {!!active.url && (
               <Pressable accessibilityRole="button" onPress={() => dispatch({ type: 'browser' })} style={styles.resumeCard}>
@@ -739,9 +876,34 @@ function Browser() {
             <Text style={styles.privacyNote}>تُحفظ التبويبات والمواقع على جهازك. تسجيل الدخول يتم داخل المواقع الأصلية، ولا يحفظ شامل كلمات المرور أو رموز التحقق.</Text>
           </ScrollView>
         )}
+
+        {priceScreen && (
+          <PricesScreen
+            palette={colors}
+            saved={comparisons}
+            onClose={() => setPriceScreen(false)}
+            onOpenOffer={url => open(url)}
+            onSave={offer => setComparisons(items => upsertComparison(items, offer))}
+            onRemove={id => setComparisons(items => items.filter(item => item.id !== id))}
+            initialQuery={priceSmokeEnabled ? 'ايفون 16' : ''}
+            autoSearch={priceSmokeEnabled}
+          />
+        )}
+
+        {immersive && !state.home && !priceScreen && (
+          <Pressable accessibilityRole="button" accessibilityLabel="الخروج من ملء الشاشة" onPress={() => { setImmersive(false); setChromeHidden(false); }} style={styles.fullscreenExit}>
+            <Ionicons name="contract-outline" size={18} color="#fff" />
+          </Pressable>
+        )}
+
+        {chromeHidden && !immersive && !state.home && !priceScreen && (
+          <Pressable accessibilityRole="button" accessibilityLabel="إظهار أدوات المتصفح" onPress={() => setChromeHidden(false)} style={styles.chromeReveal}>
+            <Ionicons name="chevron-down" size={17} color="#fff" />
+          </Pressable>
+        )}
       </View>
 
-      {!state.home && (
+      {!state.home && !immersive && !chromeHidden && (
         <View style={styles.toolbar}>
           <IconButton icon="chevron-back" label="رجوع" disabled={!navigation?.back} onPress={() => webviews.current.get(state.activeId)?.goBack()} />
           <IconButton icon="chevron-forward" label="تقدم" disabled={!navigation?.forward} onPress={() => webviews.current.get(state.activeId)?.goForward()} />
@@ -761,7 +923,8 @@ function Browser() {
             />
           )}
           <IconButton icon={split ? 'remove-outline' : 'git-compare-outline'} label={split ? 'إنهاء التقسيم' : 'تقسيم الشاشة'} active={split} onPress={() => dispatch({ type: split ? 'unsplit' : 'split' })} />
-          <IconButton icon="home-outline" label="الرئيسية" onPress={() => dispatch({ type: 'home' })} />
+          <IconButton icon="expand-outline" label="ملء الشاشة" onPress={() => { setImmersive(true); setChromeHidden(false); Keyboard.dismiss(); }} />
+          <IconButton icon="home-outline" label="الرئيسية" onPress={goHome} />
         </View>
       )}
 
@@ -827,6 +990,28 @@ function Browser() {
         </ScrollView>
       </Sheet>
 
+      <Sheet visible={!!productReview} title="مراجعة المنتج قبل الحفظ" onClose={() => setProductReview(null)}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.productReviewForm}>
+          <Text style={styles.reviewNotice}>استُخرجت البيانات من الصفحة النشطة فقط. راجعها لأن المتجر قد يعرض أكثر من سعر أو يغيّر تنسيقه.</Text>
+          {!!productReview && productReview.candidate.prices.length > 1 && <Text style={styles.reviewWarning}>عُثر على عدة أسعار: {productReview.candidate.prices.map(price => `${price} ر.س`).join('، ')}</Text>}
+          <Text style={styles.fieldLabel}>اسم المنتج</Text>
+          <TextInput accessibilityLabel="اسم المنتج المستخرج" value={productReview?.name || ''} onChangeText={name => setProductReview(current => current ? { ...current, name } : current)} style={styles.formInput} textAlign="right" />
+          <Text style={styles.fieldLabel}>الموديل أو السعة</Text>
+          <TextInput accessibilityLabel="موديل المنتج" value={productReview?.model || ''} onChangeText={model => setProductReview(current => current ? { ...current, model } : current)} style={styles.formInput} textAlign="right" />
+          <Text style={styles.fieldLabel}>السعر بالريال السعودي</Text>
+          <TextInput accessibilityLabel="سعر المنتج" value={productReview?.price || ''} onChangeText={price => setProductReview(current => current ? { ...current, price } : current)} style={styles.formInput} keyboardType="decimal-pad" textAlign="left" />
+          <Text style={styles.fieldLabel}>الحالة</Text>
+          <View style={styles.conditionRow}>
+            {([['new', 'جديد'], ['used', 'مستعمل'], ['unknown', 'غير محدد']] as const).map(([value, label]) => (
+              <Pressable key={value} accessibilityRole="button" onPress={() => setProductReview(current => current ? { ...current, condition: value } : current)} style={[styles.conditionButton, productReview?.condition === value && styles.conditionButtonActive]}>
+                <Text style={[styles.conditionText, productReview?.condition === value && styles.conditionTextActive]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable accessibilityRole="button" onPress={saveReviewedProduct} style={styles.saveSiteButton}><Text style={styles.saveSiteButtonText}>حفظ في قائمة المقارنة</Text></Pressable>
+        </ScrollView>
+      </Sheet>
+
       <Sheet visible={!!favoriteEditor} title={favoriteEditor?.id ? 'تعديل الموقع السريع' : 'إضافة موقع سريع'} onClose={() => setFavoriteEditor(null)}>
         <View style={styles.favoriteForm}>
           <Text style={styles.fieldLabel}>اسم الموقع</Text>
@@ -868,17 +1053,17 @@ const styles = StyleSheet.create({
   splashLogo: { color: colors.ink, fontSize: 30, fontWeight: '800' },
   hint: { color: colors.muted, textAlign: 'center', lineHeight: 22, fontSize: 13 },
 
-  iconButton: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', position: 'relative' },
-  iconButtonCompact: { width: 30, height: 30, borderRadius: 9 },
+  iconButton: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  iconButtonCompact: { width: 26, height: 26, borderRadius: 8 },
   iconButtonActive: { backgroundColor: colors.green },
   disabled: { opacity: 0.28 },
   pressed: { opacity: 0.58, transform: [{ scale: 0.96 }] },
   badge: { position: 'absolute', top: 2, right: 1, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, backgroundColor: colors.green, borderWidth: 2, borderColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#fff', fontSize: 8, fontWeight: '800' },
 
-  browserTopBar: { minHeight: 52, paddingHorizontal: 6, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  addressBox: { flex: 1, minHeight: 40, paddingHorizontal: 11, borderRadius: 13, flexDirection: 'row-reverse', alignItems: 'center', gap: 7, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
-  address: { flex: 1, minWidth: 30, paddingVertical: 8, color: colors.ink, fontSize: 13, textAlign: 'right' },
+  browserTopBar: { height: 44, paddingHorizontal: 3, paddingVertical: 3, flexDirection: 'row', alignItems: 'center', gap: 1, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  addressBox: { flex: 1, minHeight: 34, paddingHorizontal: 8, borderRadius: 11, flexDirection: 'row-reverse', alignItems: 'center', gap: 5, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
+  address: { flex: 1, minWidth: 24, paddingVertical: 5, color: colors.ink, fontSize: 12, textAlign: 'right' },
   paneChip: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, paddingHorizontal: 6, height: 22, borderRadius: 7, backgroundColor: colors.mint },
   paneChipText: { color: colors.greenDark, fontSize: 9, fontWeight: '700' },
   activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.green },
@@ -887,13 +1072,16 @@ const styles = StyleSheet.create({
   scene: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: colors.card },
   pane: { position: 'absolute', backgroundColor: colors.card, overflow: 'hidden' },
   focusedPane: { borderColor: colors.green, borderWidth: 1.5 },
-  paneHeader: { height: 32, paddingHorizontal: 5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  paneHeader: { height: 26, paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   paneHeaderCompact: { paddingHorizontal: 1 },
   paneHeaderActive: { backgroundColor: colors.mint },
-  paneHeaderActions: { flexDirection: 'row', alignItems: 'center' },
-  paneTitleWrap: { flex: 1, minWidth: 0, paddingHorizontal: 7, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
+  paneHeaderActions: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  paneTitleWrap: { minWidth: 0, paddingHorizontal: 4, flexDirection: 'row-reverse', alignItems: 'center', gap: 4 },
   paneTitle: { flex: 1, textAlign: 'right', color: colors.muted, fontSize: 10, fontWeight: '600' },
   fitBadge: { color: colors.greenDark, fontSize: 8, fontWeight: '900' },
+  paneToolsReveal: { position: 'absolute', top: 4, zIndex: 8, width: 28, height: 24, borderRadius: 9, backgroundColor: colors.mint, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  paneToolsRevealRight: { right: 4 },
+  paneToolsRevealLeft: { left: 4 },
   fitMetricsOverlay: { position: 'absolute', left: 6, right: 6, bottom: 5, zIndex: 20, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 7, backgroundColor: 'rgba(0,0,0,0.72)' },
   fitMetricsText: { color: '#fff', fontSize: 8, textAlign: 'left' },
   webViewport: { flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: colors.card },
@@ -909,8 +1097,8 @@ const styles = StyleSheet.create({
   errorText: { flex: 1, textAlign: 'right', color: colors.danger, fontSize: 10, lineHeight: 16 },
   externalButton: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 9, backgroundColor: colors.mint },
   externalButtonText: { color: colors.danger, fontSize: 10, fontWeight: '700' },
-  divider: { position: 'absolute', left: 0, right: 0, height: 18, backgroundColor: '#e1eee7', zIndex: 5, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#c9ded3' },
-  handle: { width: 52, height: 4, borderRadius: 2, backgroundColor: '#78a692' },
+  divider: { position: 'absolute', left: 0, right: 0, height: 12, backgroundColor: '#e1eee7', zIndex: 5, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#c9ded3' },
+  handle: { width: 46, height: 3, borderRadius: 2, backgroundColor: '#78a692' },
   dividerVertical: { right: undefined, bottom: 0, height: undefined, borderTopWidth: 0, borderBottomWidth: 0, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth },
   handleVertical: { width: 4, height: 52 },
 
@@ -929,6 +1117,11 @@ const styles = StyleSheet.create({
   heroHint: { color: colors.muted, fontSize: 12, textAlign: 'right', marginTop: 7 },
   homeSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 17, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, shadowColor: '#0d3429', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   homeSearchInput: { flex: 1, paddingVertical: 11, color: colors.ink, textAlign: 'right', fontSize: 14 },
+  pricesEntry: { minHeight: 50, marginTop: 10, paddingHorizontal: 11, borderRadius: 15, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  pricesEntryIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
+  pricesEntryCopy: { flex: 1, alignItems: 'flex-end' },
+  pricesEntryTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' },
+  pricesEntryText: { color: colors.muted, fontSize: 9, marginTop: 2, textAlign: 'right' },
   resumeCard: { marginTop: 11, minHeight: 65, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 17, backgroundColor: colors.mint },
   resumeCopy: { flex: 1, alignItems: 'flex-end' },
   resumeLabel: { color: colors.green, fontSize: 10, fontWeight: '700' },
@@ -957,7 +1150,9 @@ const styles = StyleSheet.create({
   splitGlyphVerticalLine: { width: 3, borderRadius: 2, backgroundColor: colors.green },
   privacyNote: { color: colors.muted, fontSize: 10, lineHeight: 18, textAlign: 'right', marginTop: 22 },
 
-  toolbar: { height: 51, paddingHorizontal: 7, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  toolbar: { height: 46, paddingHorizontal: 3, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center', backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  fullscreenExit: { position: 'absolute', top: 7, right: 7, zIndex: 30, width: 34, height: 34, borderRadius: 12, backgroundColor: 'rgba(11,107,80,0.88)', alignItems: 'center', justifyContent: 'center' },
+  chromeReveal: { position: 'absolute', top: 5, left: '50%', transform: [{ translateX: -21 }], zIndex: 30, width: 42, height: 24, borderRadius: 12, backgroundColor: 'rgba(11,107,80,0.88)', alignItems: 'center', justifyContent: 'center' },
 
   modalRoot: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 26, 21, 0.32)' },
   sheet: { maxHeight: '82%', minHeight: 230, paddingTop: 7, borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: colors.bg, overflow: 'hidden' },
@@ -978,6 +1173,14 @@ const styles = StyleSheet.create({
   tabRowTitle: { maxWidth: '100%', color: colors.ink, fontSize: 12, fontWeight: '800', textAlign: 'right' },
   tabRowUrl: { maxWidth: '100%', color: colors.muted, fontSize: 9, textAlign: 'right', marginTop: 4 },
   favoriteForm: { paddingHorizontal: 16, paddingBottom: 22 },
+  productReviewForm: { paddingHorizontal: 16, paddingBottom: 24 },
+  reviewNotice: { color: colors.muted, backgroundColor: colors.surface, borderRadius: 11, padding: 9, fontSize: 9, lineHeight: 15, textAlign: 'right' },
+  reviewWarning: { color: colors.danger, backgroundColor: colors.errorBg, borderRadius: 10, padding: 8, marginTop: 7, fontSize: 9, textAlign: 'right' },
+  conditionRow: { flexDirection: 'row-reverse', gap: 7 },
+  conditionButton: { flex: 1, minHeight: 38, borderRadius: 11, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  conditionButtonActive: { borderColor: colors.green, backgroundColor: colors.mint },
+  conditionText: { color: colors.muted, fontSize: 10, fontWeight: '700' },
+  conditionTextActive: { color: colors.greenDark },
   fieldLabel: { color: colors.ink, fontSize: 11, fontWeight: '800', textAlign: 'right', marginBottom: 6, marginTop: 9 },
   formInput: { minHeight: 47, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, color: colors.ink, fontSize: 13 },
   saveSiteButton: { height: 48, marginTop: 18, borderRadius: 15, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center' },

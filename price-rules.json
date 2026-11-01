@@ -1,0 +1,35 @@
+[
+  {
+    "id": "haraj",
+    "name": "حراج",
+    "domains": ["haraj.com.sa"],
+    "nameSelectors": ["h1", "meta[property='og:title']"],
+    "priceSelectors": ["[itemprop='price']", "meta[property='product:price:amount']", "[data-testid*='price']"],
+    "imageSelectors": ["meta[property='og:image']", "[itemprop='image']", "main img"],
+    "currency": "SAR",
+    "version": 1,
+    "updatedAt": "2026-11-01T00:00:00.000Z"
+  },
+  {
+    "id": "noon",
+    "name": "نون",
+    "domains": ["noon.com", "supermall.noon.com"],
+    "nameSelectors": ["h1", "meta[property='og:title']"],
+    "priceSelectors": ["[itemprop='price']", "meta[property='product:price:amount']", "[data-qa*='price']"],
+    "imageSelectors": ["meta[property='og:image']", "[itemprop='image']", "main img"],
+    "currency": "SAR",
+    "version": 1,
+    "updatedAt": "2026-11-01T00:00:00.000Z"
+  },
+  {
+    "id": "jarir",
+    "name": "جرير",
+    "domains": ["jarir.com"],
+    "nameSelectors": ["h1", "meta[property='og:title']", "[itemprop='name']"],
+    "priceSelectors": ["[itemprop='price']", "meta[property='product:price:amount']", ".price"],
+    "imageSelectors": ["meta[property='og:image']", "[itemprop='image']", "main img"],
+    "currency": "SAR",
+    "version": 1,
+    "updatedAt": "2026-11-01T00:00:00.000Z"
+  }
+]
