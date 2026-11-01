@@ -37,22 +37,26 @@ xcrun simctl launch "$device_id" "$bundle_identifier" | tee "$evidence_dir/launc
 # pane widths; no pageZoom, viewport mutation, or site CSS is used.
 sleep 22
 xcrun simctl io "$device_id" screenshot "$evidence_dir/haraj-google-50-50.png"
-swift validate_launch_screenshot.swift "$evidence_dir/haraj-google-50-50.png" | tee "$evidence_dir/haraj-google-50-50-validation.txt"
 
 # The test-only app scrolls the active Google WebView down at 28 seconds and
 # back to the top at 39 seconds. Both transitions must resize the same mounted
 # WebViews rather than loading new sources.
-sleep 11
+sleep 7
 xcrun simctl io "$device_id" screenshot "$evidence_dir/chrome-auto-hidden.png"
-swift validate_launch_screenshot.swift "$evidence_dir/chrome-auto-hidden.png" | tee "$evidence_dir/chrome-auto-hidden-validation.txt"
 
 sleep 11
 xcrun simctl io "$device_id" screenshot "$evidence_dir/chrome-restored.png"
-swift validate_launch_screenshot.swift "$evidence_dir/chrome-restored.png" | tee "$evidence_dir/chrome-restored-validation.txt"
 
 # At 50 seconds the test-only build enters Shamel full-screen mode.
 sleep 11
 xcrun simctl io "$device_id" screenshot "$evidence_dir/fullscreen.png"
+
+# Validate after every time-sensitive capture. Compiling the Swift validator
+# can take tens of seconds on a fresh runner and must not shift the states that
+# each screenshot is intended to prove.
+swift validate_launch_screenshot.swift "$evidence_dir/haraj-google-50-50.png" | tee "$evidence_dir/haraj-google-50-50-validation.txt"
+swift validate_launch_screenshot.swift "$evidence_dir/chrome-auto-hidden.png" | tee "$evidence_dir/chrome-auto-hidden-validation.txt"
+swift validate_launch_screenshot.swift "$evidence_dir/chrome-restored.png" | tee "$evidence_dir/chrome-restored-validation.txt"
 swift validate_launch_screenshot.swift "$evidence_dir/fullscreen.png" | tee "$evidence_dir/fullscreen-validation.txt"
 
 xcrun simctl spawn "$device_id" log show --style compact --last 5m \
