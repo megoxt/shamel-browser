@@ -41,6 +41,7 @@ import { loadState, saveState } from './storage';
 import PricesScreen from './PricesScreen';
 import { loadComparisons, recordPriceFailure, saveComparisons } from './comparisonStorage';
 import { upsertComparison } from './comparison';
+import { nextChromeHidden } from './chrome';
 import {
   buildProductExtractionScript,
   parseExtractionMessage,
@@ -546,8 +547,7 @@ function Browser() {
     const previous = lastScrollY.current[id] ?? y;
     lastScrollY.current[id] = y;
     if (immersive || stateRef.current.home || id !== stateRef.current.activeId) return;
-    if (y > 48 && y - previous > 12) setChromeHidden(true);
-    else if (previous - y > 10 || y < 8) setChromeHidden(false);
+    setChromeHidden(current => nextChromeHidden(previous, y, current));
   }, [immersive]);
 
   const dragBase = useRef(0.5);
