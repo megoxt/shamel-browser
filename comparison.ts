@@ -17,7 +17,7 @@ function cleanOffer(value: unknown): ProductOffer | null {
     store: item.store!, storeName: typeof item.storeName === 'string' ? item.storeName.slice(0, 40) : item.store!, seller: item.seller?.slice(0, 100), price: Math.round(item.price * 100) / 100,
     currency: 'SAR', shippingCost: typeof item.shippingCost === 'number' && item.shippingCost >= 0 ? Math.round(item.shippingCost * 100) / 100 : undefined,
     checkedAt, image: typeof item.image === 'string' ? item.image : undefined, url: item.url,
-    condition: ['new', 'used'].includes(String(item.condition)) ? item.condition! : 'unknown', source: ['search-jsonld', 'page-jsonld', 'page-metadata', 'page-dom'].includes(String(item.source)) ? item.source! : 'page-dom',
+    condition: ['new', 'used'].includes(String(item.condition)) ? item.condition! : 'unknown', source: ['search-jsonld', 'sitemap-jsonld', 'page-jsonld', 'page-metadata', 'page-dom'].includes(String(item.source)) ? item.source! : 'page-dom',
     confidence: item.confidence === 'high' ? 'high' : 'review',
   };
 }

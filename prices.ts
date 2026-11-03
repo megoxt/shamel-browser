@@ -1,8 +1,8 @@
 import embeddedRules from './price-rules.json';
 
-export type StoreId = 'haraj' | 'noon' | 'jarir';
+export type StoreId = 'haraj' | 'noon' | 'jarir' | 'extra';
 export type ProductCondition = 'new' | 'used' | 'unknown';
-export type PriceSource = 'search-jsonld' | 'page-jsonld' | 'page-metadata' | 'page-dom';
+export type PriceSource = 'search-jsonld' | 'sitemap-jsonld' | 'page-jsonld' | 'page-metadata' | 'page-dom';
 
 export type ProductOffer = {
   id: string;
@@ -63,7 +63,7 @@ export type ExtractedProductCandidate = {
   image?: string;
   url: string;
   condition: ProductCondition;
-  source: Exclude<PriceSource, 'search-jsonld'>;
+  source: Exclude<PriceSource, 'search-jsonld' | 'sitemap-jsonld'>;
   confidence: 'high' | 'review';
   store: StoreId;
   storeName: string;
@@ -77,7 +77,7 @@ const selectorIsSafe = (selector: string) => selector.length > 0
 
 export function validateExtractionRules(raw: unknown): ExtractionRule[] {
   if (!Array.isArray(raw)) return [];
-  const validIds = new Set<StoreId>(['haraj', 'noon', 'jarir']);
+  const validIds = new Set<StoreId>(['haraj', 'noon', 'jarir', 'extra']);
   return raw.flatMap(value => {
     if (!value || typeof value !== 'object') return [];
     const rule = value as Partial<ExtractionRule>;
@@ -122,6 +122,19 @@ const normalizeArabic = (value: string) => value
 const tokens = (value: string) => normalizeArabic(value).split(/\s+/).filter(token => token.length > 1 || /^\d+$/.test(token));
 const accessoryWords = new Set(['كفر', 'جراب', 'شاحن', 'وصله', 'واقي', 'حمايه', 'استيكر', 'غطاء', 'case', 'charger', 'cable']);
 
+type IphoneSpec = { generation: string; variant: 'base' | 'plus' | 'pro' | 'pro-max'; capacity?: string };
+
+function iphoneSpec(value: string): IphoneSpec | null {
+  const normalized = normalizeArabic(value).replace(/(\d)(gb|جيجا|جيجابايت|قيقا)/gi, '$1 $2');
+  const model = normalized.match(/(?:iphone|ايفون)\s*(\d+)\s*(?:(pro\s*max|برو\s*ماكس|pro|برو|plus|بلس))?/i);
+  if (!model) return null;
+  const rawVariant = (model[2] || '').replace(/\s+/g, ' ').toLowerCase();
+  const variant = /(?:pro max|برو ماكس)/.test(rawVariant) ? 'pro-max'
+    : /(?:pro|برو)/.test(rawVariant) ? 'pro'
+      : /(?:plus|بلس)/.test(rawVariant) ? 'plus' : 'base';
+  return { generation: model[1]!, variant, capacity: normalized.match(/(?:^|\s)(128|256|512)\s*(?:gb|جيجا|جيجابايت|قيقا)(?:\s|$)/i)?.[1] };
+}
+
 export class ProductMatcher {
   static score(query: string, name: string, description = ''): number {
     const queryTokens = tokens(query);
@@ -130,6 +143,14 @@ export class ProductMatcher {
     if ([...titleTokens].some(token => accessoryWords.has(token)) && !queryTokens.some(token => accessoryWords.has(token))) return 0;
     const matched = queryTokens.filter(token => titleTokens.has(token)).length;
     return matched / queryTokens.length;
+  }
+
+  static exactVariant(query: string, name: string, description = ''): boolean {
+    const requested = iphoneSpec(query);
+    if (!requested) return this.score(query, name, description) >= 0.8;
+    const candidate = iphoneSpec(`${name} ${description}`);
+    if (!candidate || candidate.generation !== requested.generation || candidate.variant !== requested.variant) return false;
+    return !requested.capacity || candidate.capacity === requested.capacity;
   }
 }
 
@@ -236,6 +257,197 @@ export function parseHarajSearchHtml(html: string, query: string, checkedAt = ne
   return offers.sort((a, b) => a.price - b.price).slice(0, 20);
 }
 
+export function parseSitemapLocs(xml: string): string[] {
+  const values: string[] = [];
+  const pattern = /<loc\b[^>]*>([\s\S]*?)<\/loc>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(xml))) {
+    const value = match[1]!.trim()
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    if (value) values.push(value);
+  }
+  return [...new Set(values)];
+}
+
+function collectProducts(value: unknown, output: JsonRecord[]): void {
+  if (Array.isArray(value)) { value.forEach(item => collectProducts(item, output)); return; }
+  const record = asRecord(value);
+  if (!record) return;
+  const type = record['@type'];
+  if (type === 'Product' || (Array.isArray(type) && type.includes('Product'))) output.push(record);
+  Object.values(record).forEach(child => collectProducts(child, output));
+}
+
+function offerRecords(value: unknown): JsonRecord[] {
+  return (Array.isArray(value) ? value : [value]).map(asRecord).filter((item): item is JsonRecord => item !== null);
+}
+
+function shippingPrice(offer: JsonRecord): number | undefined {
+  for (const detail of offerRecords(offer.shippingDetails)) {
+    const rate = asRecord(detail.shippingRate);
+    const value = PriceNormalizer.price(rate?.value);
+    if (value !== null) return value;
+  }
+  return undefined;
+}
+
+export function parseStoreProductHtml(
+  html: string,
+  query: string,
+  store: Pick<StoreConnector, 'id' | 'name' | 'domains'>,
+  pageUrl: string,
+  checkedAt = new Date().toISOString(),
+): ProductOffer[] {
+  const products: JsonRecord[] = [];
+  extractJsonLd(html).forEach(value => collectProducts(value, products));
+  const seen = new Set<string>();
+  const results: ProductOffer[] = [];
+  for (const product of products) {
+    const name = typeof product.name === 'string' ? product.name.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+    const description = typeof product.description === 'string' ? product.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (!name || !ProductMatcher.exactVariant(query, name, description)) continue;
+    const candidates = offerRecords(product.offers)
+      .map(offer => ({ offer, price: PriceNormalizer.price(offer.price) }))
+      .filter((entry): entry is { offer: JsonRecord; price: number } => entry.price !== null)
+      .filter(entry => !/OutOfStock/i.test(String(entry.offer.availability || '')))
+      .filter(entry => !entry.offer.priceCurrency || /^(?:SAR|SR)$/i.test(String(entry.offer.priceCurrency).replace(/\s+/g, '')))
+      .sort((a, b) => a.price - b.price);
+    const selected = candidates[0];
+    if (!selected) continue;
+    const url = safeHttpUrl(selected.offer.url, store.domains) || safeHttpUrl(product.url, store.domains) || safeHttpUrl(pageUrl, store.domains);
+    if (!url || seen.has(url)) continue;
+    const seller = asRecord(selected.offer.seller)?.name;
+    const combined = `${name} ${description}`;
+    const itemCondition = String(selected.offer.itemCondition || product.itemCondition || '');
+    seen.add(url);
+    results.push({
+      id: `${store.id}:${url}`,
+      name,
+      model: PriceNormalizer.model(combined),
+      capacity: PriceNormalizer.capacity(combined),
+      color: PriceNormalizer.color(combined),
+      store: store.id,
+      storeName: store.name,
+      seller: typeof seller === 'string' ? seller.slice(0, 100) : undefined,
+      price: selected.price,
+      currency: 'SAR',
+      shippingCost: shippingPrice(selected.offer),
+      checkedAt,
+      image: safeHttpUrl(firstString(product.image)),
+      url,
+      condition: PriceNormalizer.condition(`${itemCondition} ${combined}`),
+      source: 'sitemap-jsonld',
+      confidence: 'high',
+    });
+  }
+  return results;
+}
+
+type SitemapConnectorConfig = {
+  id: StoreId;
+  name: string;
+  domains: string[];
+  sitemapUrl: string;
+  childSitemapPattern: RegExp;
+  fallbackUrl: string;
+  maxCandidatePages?: number;
+};
+
+type Fetcher = typeof fetch;
+type TextCacheEntry = { expiresAt: number; value: string };
+type UrlCacheEntry = { expiresAt: number; value: string[] };
+
+async function mapLimit<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor++;
+      results[index] = await task(items[index]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
+
+function productUrlMatchesQuery(rawUrl: string, query: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(new URL(rawUrl).pathname).toLowerCase(); } catch { return false; }
+  const requested = iphoneSpec(query);
+  if (requested) {
+    if (!new RegExp(`iphone[-_ ]*${requested.generation}(?:[-_/]|$)`, 'i').test(path)) return false;
+    const pathVariant = /pro[-_ ]*max|برو[-_ ]*ماكس/i.test(path) ? 'pro-max'
+      : /(?:^|[-_/])(pro|برو)(?:[-_/]|$)/i.test(path) ? 'pro'
+        : /(?:^|[-_/])(plus|بلس)(?:[-_/]|$)/i.test(path) ? 'plus' : 'base';
+    if (pathVariant !== requested.variant || /renewed|refurbished|مجد?د/i.test(path)) return false;
+    const pathCapacity = path.match(/(?:^|[-_/])(128|256|512)[-_ ]*(?:gb|جيجا)(?:[-_/]|$)/i)?.[1];
+    return !requested.capacity || !pathCapacity || pathCapacity === requested.capacity;
+  }
+  const queryTokens = tokens(query).filter(token => !/^(?:gb|جيجا|جيجابايت)$/.test(token));
+  const normalizedPath = normalizeArabic(path);
+  return queryTokens.length > 0 && queryTokens.filter(token => normalizedPath.includes(token)).length / queryTokens.length >= 0.7;
+}
+
+export class SitemapJsonLdConnector implements StoreConnector {
+  readonly id: StoreId;
+  readonly name: string;
+  readonly automatic = true;
+  readonly domains: string[];
+  private readonly sitemapUrl: string;
+  private readonly childSitemapPattern: RegExp;
+  private readonly fallbackUrl: string;
+  private readonly maxCandidatePages: number;
+  private readonly fetcher: Fetcher;
+  private sitemapCache?: UrlCacheEntry;
+  private readonly pageCache = new Map<string, TextCacheEntry>();
+
+  constructor(config: SitemapConnectorConfig, fetcher: Fetcher = fetch) {
+    this.id = config.id;
+    this.name = config.name;
+    this.domains = config.domains;
+    this.sitemapUrl = config.sitemapUrl;
+    this.childSitemapPattern = config.childSitemapPattern;
+    this.fallbackUrl = config.fallbackUrl;
+    this.maxCandidatePages = config.maxCandidatePages || 16;
+    this.fetcher = fetcher;
+  }
+
+  searchUrl(): string { return this.fallbackUrl; }
+
+  private async text(url: string, accept: string, ttlMs: number): Promise<string> {
+    const cached = this.pageCache.get(url);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    const parsed = new URL(url);
+    if (!this.domains.some(domain => parsed.hostname === domain || parsed.hostname.endsWith(`.${domain}`))) throw new Error('Untrusted sitemap domain');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await this.fetcher(url, { headers: { Accept: accept, 'Accept-Language': 'en-SA,en;q=0.9' }, signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const value = await response.text();
+      this.pageCache.set(url, { expiresAt: Date.now() + ttlMs, value });
+      return value;
+    } finally { clearTimeout(timeout); }
+  }
+
+  private async productUrls(): Promise<string[]> {
+    if (this.sitemapCache && this.sitemapCache.expiresAt > Date.now()) return this.sitemapCache.value;
+    const index = await this.text(this.sitemapUrl, 'application/xml,text/xml', 12 * 60 * 60 * 1000);
+    const children = parseSitemapLocs(index).filter(url => this.childSitemapPattern.test(url));
+    const pages = await mapLimit(children, 3, child => this.text(child, 'application/xml,text/xml', 12 * 60 * 60 * 1000));
+    const urls = [...new Set(pages.flatMap(parseSitemapLocs).filter(url => safeHttpUrl(url, this.domains)))];
+    this.sitemapCache = { expiresAt: Date.now() + 12 * 60 * 60 * 1000, value: urls };
+    return urls;
+  }
+
+  async search(query: string, checkedAt: string): Promise<ProductOffer[]> {
+    const urls = (await this.productUrls()).filter(url => productUrlMatchesQuery(url, query)).slice(0, this.maxCandidatePages);
+    const pages = await mapLimit(urls, 3, async url => ({ url, html: await this.text(url, 'text/html,application/xhtml+xml', 30 * 60 * 1000) }));
+    const offers = pages.flatMap(page => parseStoreProductHtml(page.html, query, this, page.url, checkedAt));
+    return [...new Map(offers.map(offer => [offer.url, offer])).values()].sort((a, b) => a.price - b.price);
+  }
+}
+
 export interface StoreConnector {
   id: StoreId;
   name: string;
@@ -260,11 +472,22 @@ export const STORE_CONNECTORS: StoreConnector[] = [
     searchUrl: query => `https://www.noon.com/saudi-ar/search?q=${encodeURIComponent(query)}`,
     async search() { return []; },
   },
-  {
-    id: 'jarir', name: 'جرير', automatic: false, domains: ['jarir.com'],
-    searchUrl: query => `https://www.jarir.com/sa-en/catalogsearch/result/?q=${encodeURIComponent(query)}`,
-    async search() { return []; },
-  },
+  new SitemapJsonLdConnector({
+    id: 'jarir',
+    name: 'جرير',
+    domains: ['jarir.com'],
+    sitemapUrl: 'https://www.jarir.com/sa-en/sitemap_sa_en.xml',
+    childSitemapPattern: /\/media\/sitemap\/sitemap_sa_en_product_\d+\.xml(?:$|\?)/i,
+    fallbackUrl: 'https://www.jarir.com/sa-en/',
+  }),
+  new SitemapJsonLdConnector({
+    id: 'extra',
+    name: 'إكسترا',
+    domains: ['extra.com'],
+    sitemapUrl: 'https://www.extra.com/en-sa/sitemap.xml',
+    childSitemapPattern: /\/sitemap\/Product-en-SAR-\d+-.*\.xml(?:$|\?)/i,
+    fallbackUrl: 'https://www.extra.com/en-sa/',
+  }),
 ];
 
 export class ProductSearchService {
@@ -272,24 +495,25 @@ export class ProductSearchService {
     const normalized = query.trim().slice(0, 120);
     if (normalized.length < 2) throw new Error('اكتب حرفين على الأقل للبحث.');
     const checkedAt = new Date().toISOString();
-    const sources: SourceSearchStatus[] = [];
-    const offers: ProductOffer[] = [];
-    for (const connector of STORE_CONNECTORS) {
+    const outcomes = await Promise.all(STORE_CONNECTORS.map(async connector => {
       const searchUrl = connector.searchUrl(normalized);
       if (!connector.automatic) {
-        sources.push({ id: connector.id, name: connector.name, status: 'manual', message: 'البحث التلقائي غير متاح بصورة موثوقة؛ افتح البحث الرسمي ثم أضف المنتج من صفحته.', searchUrl, resultCount: 0 });
-        continue;
+        return { offers: [] as ProductOffer[], source: { id: connector.id, name: connector.name, status: 'manual', message: 'البحث التلقائي غير متاح بصورة موثوقة؛ افتح البحث الرسمي ثم أضف المنتج من صفحته.', searchUrl, resultCount: 0 } satisfies SourceSearchStatus };
       }
       try {
         const found = await connector.search(normalized, checkedAt);
-        offers.push(...found);
-        sources.push({ id: connector.id, name: connector.name, status: found.length ? 'success' : 'empty', message: found.length ? `تم جلب ${found.length} عرضًا من JSON‑LD الرسمي.` : 'لم تُرجع الصفحة عروضًا مطابقة بأسعار مؤكدة.', searchUrl, resultCount: found.length });
+        return { offers: found, source: { id: connector.id, name: connector.name, status: found.length ? 'success' : 'empty', message: found.length ? `تم جلب ${found.length} عرضًا من بيانات JSON‑LD العامة للمتجر.` : 'لم تُرجع المصادر العامة عروضًا مطابقة بأسعار مؤكدة.', searchUrl, resultCount: found.length } satisfies SourceSearchStatus };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'فشل غير معروف';
-        sources.push({ id: connector.id, name: connector.name, status: /403|429/.test(message) ? 'blocked' : 'error', message: `تعذر البحث التلقائي: ${message}`, searchUrl, resultCount: 0 });
+        return { offers: [] as ProductOffer[], source: { id: connector.id, name: connector.name, status: /403|429/.test(message) ? 'blocked' : 'error', message: `تعذر البحث التلقائي: ${message}`, searchUrl, resultCount: 0 } satisfies SourceSearchStatus };
       }
-    }
-    return { query: normalized, checkedAt, offers: offers.sort((a, b) => a.price - b.price), sources };
+    }));
+    return {
+      query: normalized,
+      checkedAt,
+      offers: outcomes.flatMap(outcome => outcome.offers).sort((a, b) => a.price - b.price),
+      sources: outcomes.map(outcome => outcome.source),
+    };
   }
 }
 

@@ -31,5 +31,16 @@
     "currency": "SAR",
     "version": 1,
     "updatedAt": "2026-11-01T00:00:00.000Z"
+  },
+  {
+    "id": "extra",
+    "name": "إكسترا",
+    "domains": ["extra.com"],
+    "nameSelectors": ["h1", "meta[property='og:title']", "[itemprop='name']"],
+    "priceSelectors": ["[itemprop='price']", "meta[property='product:price:amount']", "[data-testid*='price']"],
+    "imageSelectors": ["meta[property='og:image']", "[itemprop='image']", "main img"],
+    "currency": "SAR",
+    "version": 1,
+    "updatedAt": "2026-11-03T00:00:00.000Z"
   }
 ]
