@@ -27,10 +27,13 @@ export type ProductOffer = {
 export type SourceSearchStatus = {
   id: StoreId;
   name: string;
-  status: 'success' | 'empty' | 'manual' | 'blocked' | 'error';
+  status: 'loading' | 'success' | 'empty' | 'manual' | 'blocked' | 'error';
   message: string;
   searchUrl: string;
   resultCount: number;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
 };
 
 export type ProductSearchReport = {
@@ -39,6 +42,8 @@ export type ProductSearchReport = {
   offers: ProductOffer[];
   sources: SourceSearchStatus[];
 };
+
+export type ProductSearchUpdate = (report: ProductSearchReport) => void;
 
 export type ExtractionRule = {
   id: StoreId;
@@ -491,29 +496,58 @@ export const STORE_CONNECTORS: StoreConnector[] = [
 ];
 
 export class ProductSearchService {
-  static async search(query: string): Promise<ProductSearchReport> {
+  static async searchProgressive(query: string, onUpdate: ProductSearchUpdate, connectors: StoreConnector[] = STORE_CONNECTORS): Promise<ProductSearchReport> {
     const normalized = query.trim().slice(0, 120);
     if (normalized.length < 2) throw new Error('اكتب حرفين على الأقل للبحث.');
     const checkedAt = new Date().toISOString();
-    const outcomes = await Promise.all(STORE_CONNECTORS.map(async connector => {
+    let offers: ProductOffer[] = [];
+    const sources: SourceSearchStatus[] = connectors.map(connector => {
       const searchUrl = connector.searchUrl(normalized);
-      if (!connector.automatic) {
-        return { offers: [] as ProductOffer[], source: { id: connector.id, name: connector.name, status: 'manual', message: 'البحث التلقائي غير متاح بصورة موثوقة؛ افتح البحث الرسمي ثم أضف المنتج من صفحته.', searchUrl, resultCount: 0 } satisfies SourceSearchStatus };
-      }
-      try {
-        const found = await connector.search(normalized, checkedAt);
-        return { offers: found, source: { id: connector.id, name: connector.name, status: found.length ? 'success' : 'empty', message: found.length ? `تم جلب ${found.length} عرضًا من بيانات JSON‑LD العامة للمتجر.` : 'لم تُرجع المصادر العامة عروضًا مطابقة بأسعار مؤكدة.', searchUrl, resultCount: found.length } satisfies SourceSearchStatus };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'فشل غير معروف';
-        return { offers: [] as ProductOffer[], source: { id: connector.id, name: connector.name, status: /403|429/.test(message) ? 'blocked' : 'error', message: `تعذر البحث التلقائي: ${message}`, searchUrl, resultCount: 0 } satisfies SourceSearchStatus };
-      }
-    }));
-    return {
+      return connector.automatic
+        ? { id: connector.id, name: connector.name, status: 'loading', message: 'جارٍ الاتصال بالمصدر…', searchUrl, resultCount: 0, startedAt: checkedAt }
+        : { id: connector.id, name: connector.name, status: 'manual', message: 'البحث التلقائي غير متاح بصورة موثوقة؛ افتح البحث الرسمي ثم أضف المنتج من صفحته.', searchUrl, resultCount: 0 };
+    });
+    const snapshot = (): ProductSearchReport => ({
       query: normalized,
       checkedAt,
-      offers: outcomes.flatMap(outcome => outcome.offers).sort((a, b) => a.price - b.price),
-      sources: outcomes.map(outcome => outcome.source),
-    };
+      offers: [...offers].sort((a, b) => a.price - b.price),
+      sources: sources.map(source => ({ ...source })),
+    });
+    const emit = () => onUpdate(snapshot());
+    emit();
+    await Promise.all(connectors.map(async (connector, index) => {
+      if (!connector.automatic) return;
+      const started = Date.now();
+      const base = sources[index]!;
+      try {
+        const found = await connector.search(normalized, checkedAt);
+        offers = [...new Map([...offers, ...found].map(offer => [offer.id, offer])).values()];
+        sources[index] = {
+          ...base,
+          status: found.length ? 'success' : 'empty',
+          message: found.length ? `تم جلب ${found.length} عرضًا من بيانات JSON‑LD العامة للمتجر.` : 'لم تُرجع المصادر العامة عروضًا مطابقة بأسعار مؤكدة.',
+          resultCount: found.length,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - started,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'فشل غير معروف';
+        sources[index] = {
+          ...base,
+          status: /403|429/.test(message) ? 'blocked' : 'error',
+          message: `تعذر البحث التلقائي: ${message}`,
+          resultCount: 0,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - started,
+        };
+      }
+      emit();
+    }));
+    return snapshot();
+  }
+
+  static async search(query: string): Promise<ProductSearchReport> {
+    return this.searchProgressive(query, () => undefined);
   }
 }
 

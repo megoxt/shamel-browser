@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXTRACTION_RULES, mergeExtractionRuleUpdate, parseHarajSearchHtml, parseExtractionMessage, parseSitemapLocs, parseStoreProductHtml, ProductMatcher, SitemapJsonLdConnector, validateExtractionRules } from './prices';
+import { EXTRACTION_RULES, mergeExtractionRuleUpdate, parseHarajSearchHtml, parseExtractionMessage, parseSitemapLocs, parseStoreProductHtml, ProductMatcher, ProductSearchService, SitemapJsonLdConnector, validateExtractionRules, type ProductOffer, type ProductSearchReport, type StoreConnector } from './prices';
 import { restoreComparisons, serializeComparisons, upsertComparison } from './comparison';
 
 const harajFixture = `<html><head><script type="application/ld+json">{
@@ -72,7 +72,37 @@ test('sitemap connector discovers matching pages automatically and caches the in
   assert.equal(second.length, 1);
   assert.equal(calls.filter(url => url === root).length, 1);
   assert.equal(calls.filter(url => url === child).length, 1);
+  assert.equal(calls.filter(url => url === product).length, 1);
   assert.equal(calls.includes(pro), false);
+});
+
+test('progressive search publishes each source independently and preserves results after another source fails', async () => {
+  let resolveJarir!: (offers: ProductOffer[]) => void;
+  let rejectExtra!: (error: Error) => void;
+  const jarirResult = new Promise<ProductOffer[]>(resolve => { resolveJarir = resolve; });
+  const extraResult = new Promise<ProductOffer[]>((_, reject) => { rejectExtra = reject; });
+  const connectors: StoreConnector[] = [
+    { id: 'jarir', name: 'جرير', automatic: true, domains: ['jarir.com'], searchUrl: () => 'https://www.jarir.com/sa-en/', search: async () => jarirResult },
+    { id: 'extra', name: 'إكسترا', automatic: true, domains: ['extra.com'], searchUrl: () => 'https://www.extra.com/en-sa/', search: async () => extraResult },
+  ];
+  const offer: ProductOffer = {
+    id: 'jarir:item', name: 'Apple iPhone 15 128 GB Black', model: 'iPhone 15', capacity: '128 GB', store: 'jarir', storeName: 'جرير',
+    price: 3279, currency: 'SAR', checkedAt: '2026-11-03T16:54:03.973Z', url: 'https://www.jarir.com/sa-en/item.html', condition: 'new', source: 'sitemap-jsonld', confidence: 'high',
+  };
+  const updates: ProductSearchReport[] = [];
+  const pending = ProductSearchService.searchProgressive('iPhone 15 128GB', report => updates.push(structuredClone(report)), connectors);
+  assert.deepEqual(updates[0]?.sources.map(source => source.status), ['loading', 'loading']);
+  resolveJarir([offer]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const afterJarir = updates.at(-1)!;
+  assert.equal(afterJarir.offers[0]?.price, 3279);
+  assert.equal(afterJarir.sources[0]?.status, 'success');
+  assert.equal(afterJarir.sources[1]?.status, 'loading');
+  assert.equal(typeof afterJarir.sources[0]?.durationMs, 'number');
+  rejectExtra(new Error('HTTP 503'));
+  const final = await pending;
+  assert.equal(final.offers[0]?.price, 3279);
+  assert.equal(final.sources[1]?.status, 'error');
 });
 
 test('sitemap parser decodes URLs and removes duplicates', () => {

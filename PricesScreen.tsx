@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ProductSearchService, type ProductOffer, type ProductSearchReport, type SourceSearchStatus } from './prices';
@@ -52,11 +52,15 @@ function OfferCard({ offer, palette, saved, onOpen, onSave, onRemove }: {
 
 function SourceRow({ source, palette, onOpen }: { source: SourceSearchStatus; palette: PricePalette; onOpen: () => void }) {
   const success = source.status === 'success';
+  const loading = source.status === 'loading';
+  const timing = loading ? 'الحالة: جارٍ الاتصال'
+    : typeof source.durationMs === 'number' ? `الحالة: ${success || source.status === 'empty' ? 'متصل' : source.status === 'blocked' ? 'محجوب' : 'فشل'} • ${source.durationMs < 1000 ? `${source.durationMs} مللي ثانية` : `${(source.durationMs / 1000).toFixed(1)} ثانية`}`
+      : source.status === 'manual' ? 'الحالة: يدوي' : `الحالة: ${source.status}`;
   return (
     <View style={[styles.sourceRow, { borderColor: palette.line, backgroundColor: palette.card }]}>
-      <View style={[styles.sourceDot, { backgroundColor: success ? palette.green : source.status === 'manual' ? '#c78d22' : palette.danger }]} />
-      <View style={styles.sourceCopy}><Text style={[styles.sourceName, { color: palette.ink }]}>{source.name}</Text><Text style={[styles.sourceMessage, { color: palette.muted }]}>{source.message}</Text></View>
-      {source.status !== 'success' && <Pressable accessibilityRole="button" onPress={onOpen} style={[styles.sourceOpen, { backgroundColor: palette.mint }]}><Text style={[styles.sourceOpenText, { color: palette.green }]}>فتح</Text></Pressable>}
+      {loading ? <ActivityIndicator size="small" color={palette.green} /> : <View style={[styles.sourceDot, { backgroundColor: success || source.status === 'empty' ? palette.green : source.status === 'manual' ? '#c78d22' : palette.danger }]} />}
+      <View style={styles.sourceCopy}><Text style={[styles.sourceName, { color: palette.ink }]}>{source.name}</Text><Text style={[styles.sourceMessage, { color: palette.muted }]}>{source.message}{'\n'}{timing}</Text></View>
+      {!loading && source.status !== 'success' && <Pressable accessibilityRole="button" onPress={onOpen} style={[styles.sourceOpen, { backgroundColor: palette.mint }]}><Text style={[styles.sourceOpenText, { color: palette.green }]}>فتح</Text></Pressable>}
     </View>
   );
 }
@@ -66,15 +70,25 @@ export default function PricesScreen({ palette, saved, onClose, onOpenOffer, onS
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<ProductSearchReport | null>(null);
   const [error, setError] = useState('');
+  const searchSequence = useRef(0);
 
   const search = useCallback(async () => {
+    const sequence = ++searchSequence.current;
     setLoading(true); setError('');
-    try { setReport(await ProductSearchService.search(query)); }
-    catch (reason) { setReport(null); setError(reason instanceof Error ? reason.message : 'تعذر البحث الآن.'); }
-    finally { setLoading(false); }
+    try {
+      const finalReport = await ProductSearchService.searchProgressive(query, update => {
+        if (searchSequence.current === sequence) setReport(update);
+      });
+      if (searchSequence.current === sequence) setReport(finalReport);
+    } catch (reason) {
+      if (searchSequence.current === sequence) { setReport(null); setError(reason instanceof Error ? reason.message : 'تعذر البحث الآن.'); }
+    } finally {
+      if (searchSequence.current === sequence) setLoading(false);
+    }
   }, [query]);
 
   useEffect(() => { if (autoSearch && initialQuery.trim()) void search(); }, [autoSearch, initialQuery, search]);
+  useEffect(() => () => { searchSequence.current += 1; }, []);
 
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]} testID="prices-screen">
@@ -98,7 +112,8 @@ export default function PricesScreen({ palette, saved, onClose, onOpenOffer, onS
           <View style={styles.sectionHeader}><Text style={[styles.sectionHint, { color: palette.muted }]}>آخر بحث {when(report.checkedAt)}</Text><Text style={[styles.sectionTitle, { color: palette.ink }]}>حالة المصادر</Text></View>
           {report.sources.map(source => <SourceRow key={source.id} source={source} palette={palette} onOpen={() => onOpenOffer(source.searchUrl)} />)}
           <View style={styles.sectionHeader}><Text style={[styles.sectionHint, { color: palette.muted }]}>{report.offers.length} عرض مؤكد السعر</Text><Text style={[styles.sectionTitle, { color: palette.ink }]}>النتائج</Text></View>
-          {!report.offers.length && <Text style={[styles.empty, { color: palette.muted, borderColor: palette.line }]}>لا توجد نتائج مطابقة بأسعار مؤكدة. يمكنك فتح بحث المتجر وإضافة المنتج من صفحته.</Text>}
+          {!report.offers.length && report.sources.some(source => source.status === 'loading') && <Text style={[styles.empty, { color: palette.muted, borderColor: palette.line }]}>تظهر النتائج هنا فور وصولها من كل متجر…</Text>}
+          {!report.offers.length && !report.sources.some(source => source.status === 'loading') && <Text style={[styles.empty, { color: palette.muted, borderColor: palette.line }]}>لا توجد نتائج مطابقة بأسعار مؤكدة. يمكنك فتح بحث المتجر وإضافة المنتج من صفحته.</Text>}
           {report.offers.map(offer => <OfferCard key={offer.id} offer={offer} palette={palette} saved={saved.some(item => item.url === offer.url)} onOpen={() => onOpenOffer(offer.url)} onSave={() => onSave(offer)} onRemove={() => onRemove(saved.find(item => item.url === offer.url)?.id || offer.id)} />)}
         </>}
 
