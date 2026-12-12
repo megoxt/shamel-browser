@@ -294,7 +294,6 @@ function TabPage({
             contentMode="mobile"
             javaScriptEnabled
             domStorageEnabled
-            sharedCookiesEnabled
             thirdPartyCookiesEnabled
             cacheEnabled
             incognito={false}
@@ -477,7 +476,10 @@ function Browser() {
   }, []);
   const focus = useCallback((id: string) => dispatch({ type: 'select', id }), [dispatch]);
   const expand = useCallback((id: string) => dispatch({ type: 'expand', id }), [dispatch]);
-  const popup = useCallback((url: string) => { if (webUrl(url)) dispatch({ type: 'open', url, newTab: true }); }, [dispatch]);
+  const popup = useCallback((url: string) => {
+    if (webUrl(url)) dispatch({ type: 'open', url, newTab: true });
+    else Alert.alert('تعذر فتح النافذة', 'حاول الموقع فتح نافذة منبثقة لا يدعمها التطبيق بعد.');
+  }, [dispatch]);
   const onWebMessage = useCallback((id: string, value: string) => {
     if (!fitSmokeEnabled || !value.startsWith('FIT_METRICS ')) return;
     try {
